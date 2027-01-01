@@ -1,0 +1,85 @@
+name: Android acceptance tests
+description: Builds an app, drives it on an emulator and reports every step with a screenshot
+inputs:
+  build:
+    description: Shell commands that build the app and the tests
+    required: true
+  test:
+    description: Shell commands that run the tests while the emulator is on. They can use adb.
+    required: true
+  apk:
+    description: The built app, to check its permissions. Without it, nothing is checked.
+    default: ''
+  forbidden-permissions:
+    description: Permissions that the app must not have, separated by spaces
+    default: android.permission.INTERNET
+  android-api:
+    description: The version of Android, like 37.0 or 26. From 36 on, the device is a foldable.
+    default: '37.0'
+  long-press-timeout:
+    description: How many milliseconds a touch must last to count as a long press. Empty leaves Android's own value.
+    default: ''
+  module:
+    description: The folder of the tests, with CHECKLIST.md
+    default: acceptance
+  only:
+    description: >-
+      The annotation of the tests that run, when these are not all. CHECKLIST.md and the screenshots
+      of the default branch are then left out.
+    default: ''
+  flavor:
+    description: The variant of the app that is tested, when there are several
+    default: ''
+  label:
+    description: What the results call this variant
+    default: ''
+  name:
+    description: The artifact with the results. With several variants, each needs its own name that starts the same.
+    default: acceptance-results
+runs:
+  using: composite
+  steps:
+    - name: Build the app and the tests
+      shell: bash
+      env:
+        COMMANDS: ${{ inputs.build }}
+      run: bash -eo pipefail -c "$COMMANDS"
+    - name: Check the permissions of the app
+      if: inputs.apk != ''
+      shell: bash
+      env:
+        APK: ${{ inputs.apk }}
+        FORBIDDEN: ${{ inputs.forbidden-permissions }}
+      run: |
+        read -ra forbidden <<< "$FORBIDDEN"
+        "$GITHUB_ACTION_PATH/scripts/check-permissions.sh" "$APK" "${forbidden[@]}"
+    - name: Run the tests
+      shell: bash
+      env:
+        COMMANDS: ${{ inputs.test }}
+        ANDROID_API: ${{ inputs.android-api }}
+        LONG_PRESS_TIMEOUT: ${{ inputs.long-press-timeout }}
+      run: '"$GITHUB_ACTION_PATH/scripts/run-on-emulator.sh" bash -eo pipefail -c "$COMMANDS"'
+    - name: Get the screenshots of the last passing run
+      if: always() && inputs.only == ''
+      shell: bash
+      run: |
+        python3 -c 'import PIL' || sudo apt-get install -y -qq python3-pil || true
+        git clone -q --depth 1 -b acceptance-baseline "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" acceptance-baseline || mkdir -p acceptance-baseline
+    - name: Write the report and check that every test ran
+      if: always()
+      shell: bash
+      env:
+        MODULE: ${{ inputs.module }}
+        ANDROID_API: ${{ inputs.android-api }}
+        ACCEPTANCE_ONLY: ${{ inputs.only }}
+        ACCEPTANCE_FLAVOR: ${{ inputs.flavor }}
+        ACCEPTANCE_LABEL: ${{ inputs.label }}
+      run: python3 "$GITHUB_ACTION_PATH/scripts/acceptance-report.py" "$MODULE" acceptance-results acceptance-baseline
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always()
+      with:
+        name: ${{ inputs.name }}
+        path: acceptance-results
+        if-no-files-found: error
+        retention-days: 90

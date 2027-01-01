@@ -1,0 +1,32 @@
+name: Publish the results of Android acceptance tests
+description: Puts the latest results in a branch, where GitHub shows them as a page. Needs "contents write".
+inputs:
+  name:
+    description: The branch. The artifacts whose names start with it are the results.
+    default: acceptance-results
+  result:
+    description: >-
+      The result of the job with the tests. When it is "success" on the default branch, the next runs
+      compare their screenshots with these. Leave it out to keep the old ones.
+    default: ''
+  token:
+    description: The token that writes the branches
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: ${{ inputs.name }}*
+        merge-multiple: true
+        path: acceptance-published
+    - shell: bash
+      working-directory: acceptance-published
+      env:
+        NAME: ${{ inputs.name }}
+        RESULT: ${{ inputs.result }}
+        TOKEN: ${{ inputs.token }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: |
+        export REMOTE="${GITHUB_SERVER_URL/:\/\//://x-access-token:$TOKEN@}/$GITHUB_REPOSITORY"
+        "$GITHUB_ACTION_PATH/../scripts/publish.sh" "$NAME"

@@ -1,0 +1,23 @@
+name: Does a pull request only change documents?
+description: Lets a pull request skip the acceptance tests when nothing but documents changed. Needs "pull-requests read".
+inputs:
+  token:
+    description: The token that reads the pull request
+    default: ${{ github.token }}
+outputs:
+  docs-only:
+    description: '"true" or "false"'
+    value: ${{ steps.files.outputs.docs-only }}
+runs:
+  using: composite
+  steps:
+    - id: files
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" -q '.[].filename')
+        # The tests check acceptance/CHECKLIST.md too, so it is not only a document.
+        if grep -qvE '\.md$|^docs/' <<< "$files" || grep -q '^acceptance/' <<< "$files"; then docs_only=false; else docs_only=true; fi
+        echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"

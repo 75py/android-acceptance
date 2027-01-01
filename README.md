@@ -1,0 +1,100 @@
+# Android acceptance tests
+
+GitHub Actions that drive an Android app on an emulator the way a person does, and show every step with
+a screenshot. They are the parts that the acceptance tests of these apps have in common:
+
+- [Overlay Battery Bar](https://github.com/75py/Android-OverlayBatteryBar)
+- [Temporary Brightness](https://github.com/75py/Android-TemporaryBrightness)
+- [Aplin](https://github.com/75py/Aplin)
+- [Debug Assistant](https://github.com/75py/DebugAssistant)
+- [Foldlytics](https://github.com/75py/foldlytics-android)
+- [Shortcut to System Update](https://github.com/75py/YourSystemIsUpToDate)
+
+The tests themselves, and the list of what the app should do, stay in the repository of each app.
+This is made for these apps, and the pages with the results are in Japanese.
+
+## The actions
+
+| Action | What it does |
+| --- | --- |
+| `75py/android-acceptance` | Builds the app, checks that it does not ask for forbidden permissions (`INTERNET` unless told otherwise), runs the tests on an emulator, compares the screenshots with those of `main`, and uploads the results. Fails unless every test ran and passed. |
+| `75py/android-acceptance/publish` | Puts the results in the `acceptance-results` branch, where GitHub shows them as a page. After a success on `main`, also keeps the screenshots in `acceptance-baseline` for the next comparison. |
+| `75py/android-acceptance/docs-only` | Tells whether a pull request only changes documents, so that the tests can be skipped. |
+| `75py/android-acceptance/emulator` | Only the emulator, for other tests that need one. |
+
+The inputs are described in the `action.yml` of each.
+
+## How to use them
+
+```yaml
+name: Acceptance tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@<commit> # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@<commit> # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: 75py/android-acceptance@<commit> # v1.0.0
+        with:
+          build: ./gradlew :app:assembleAcceptance :acceptance:assembleAcceptance --console=plain
+          apk: app/build/outputs/apk/acceptance/app-acceptance.apk
+          test: ./gradlew :acceptance:connectedAcceptanceAndroidTest --console=plain
+
+  # A separate job, because only this one may write to the repository.
+  publish:
+    needs: acceptance
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: acceptance-results
+    steps:
+      - uses: 75py/android-acceptance/publish@<commit> # v1.0.0
+        with:
+          result: ${{ needs.acceptance.result }}
+```
+
+What the tests must look like:
+
+- They are in a module `acceptance/`, in Kotlin. Each is written as `@Test` and then `fun name()`.
+- The screenshots are somewhere in `acceptance/build/outputs/`, named `<test>-<two digits>-<text>.png`. Each test
+  leaves at least one.
+- `acceptance/CHECKLIST.md` lists what the app should do in tables with five columns: number, action, expected
+  result, `自動` (or anything else for what a person checks), and the tests with the numbers of their screenshots,
+  such as `` `opensTheList` 01 02 ``. Every test must be in the list.
+- `acceptance/ignored-areas.txt` (optional) names the parts of screenshots that change by themselves:
+  `<screenshot> <left> <top> <right> <bottom>`.
+- A test that Gradle cannot run, such as one that restarts the device, is a script `scripts/<text>-test.py` with
+  a line `NAME = "<test>"`. It writes a `TEST-<text>.xml` like Gradle's.
+
+To check the permissions of an app by hand, with `ANDROID_HOME` set:
+
+```sh
+scripts/check-permissions.sh app-release.apk android.permission.INTERNET
+```
+
+## Changing something here
+
+The apps pin a commit, so a change here reaches none of them until their own pull request updates it. Dependabot
+opens that once a month when there is a new version tag.
+
+`python3 -m unittest discover tests` checks the scripts (needs Pillow). The workflow also runs everything with a
+made-up app on real emulators.
+
+## License
+
+[Apache License 2.0](LICENSE)

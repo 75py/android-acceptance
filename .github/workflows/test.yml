@@ -1,0 +1,61 @@
+# Tries every part of this repository, with a made-up app and made-up tests on a real emulator.
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck scripts/*.sh tests/*.sh
+      - run: python3 -c 'import PIL' || sudo apt-get install -y -qq python3-pil
+      - run: python3 -m unittest discover tests
+
+  emulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: '37.0', only: '', tests: opens saves showsAds hasNoAds }
+          - { api: '26', only: OldestAndroid, tests: saves }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run made-up acceptance tests
+        uses: ./
+        env:
+          TESTS: ${{ matrix.tests }}
+        with:
+          build: tests/build-app.sh app.apk
+          apk: app.apk
+          android-api: ${{ matrix.api }}
+          long-press-timeout: '5000'
+          module: tests/app/acceptance
+          only: ${{ matrix.only }}
+          name: acceptance-results-${{ matrix.api }}
+          test: |
+            test "$(adb shell settings get secure long_press_timeout)" = 5000
+            adb install app.apk
+            tests/fake-tests.sh tests/app/acceptance $TESTS
+      - name: Notice a forbidden permission
+        run: |
+          if scripts/check-permissions.sh app.apk android.permission.INTERNET android.permission.VIBRATE; then exit 1; fi
+          if scripts/check-permissions.sh README.md android.permission.INTERNET; then exit 1; fi

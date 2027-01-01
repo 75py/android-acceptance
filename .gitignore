@@ -1,0 +1,7 @@
+build/
+__pycache__/
+/*.apk*
+/*.jks
+/acceptance-results/
+/acceptance-baseline/
+/acceptance-published/

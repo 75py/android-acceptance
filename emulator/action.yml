@@ -1,0 +1,21 @@
+name: Run commands on an Android emulator
+description: The emulator of the acceptance tests, for anything else that needs one
+inputs:
+  run:
+    description: Shell commands that run while the emulator is on. They can use adb.
+    required: true
+  android-api:
+    description: The version of Android, like 37.0 or 26. From 36 on, the device is a foldable.
+    default: '37.0'
+  long-press-timeout:
+    description: How many milliseconds a touch must last to count as a long press. Empty leaves Android's own value.
+    default: ''
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        COMMANDS: ${{ inputs.run }}
+        ANDROID_API: ${{ inputs.android-api }}
+        LONG_PRESS_TIMEOUT: ${{ inputs.long-press-timeout }}
+      run: '"$GITHUB_ACTION_PATH/../scripts/run-on-emulator.sh" bash -eo pipefail -c "$COMMANDS"'

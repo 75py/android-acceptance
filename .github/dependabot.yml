@@ -1,0 +1,10 @@
+version: 2
+updates:
+  # GitHub Actions are pinned to commits. Once a month, one pull request updates all of them.
+  - package-ecosystem: github-actions
+    directories: [/, /publish]
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
