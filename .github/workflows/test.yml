@@ -33,6 +33,8 @@ jobs:
         include:
           - { api: '37.0', only: '', tests: opens saves showsAds hasNoAds }
           - { api: '26', only: OldestAndroid, tests: saves }
+          # Another kind of image than the others.
+          - { api: '24', only: OldestAndroid, tests: saves }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

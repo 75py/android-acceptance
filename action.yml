@@ -14,7 +14,7 @@ inputs:
     description: Permissions that the app must not have, separated by spaces
     default: android.permission.INTERNET
   android-api:
-    description: The version of Android, like 37.0 or 26. From 36 on, the device is a foldable.
+    description: The version of Android, like 37.0 or 24. From 36 on, the device is a foldable.
     default: '37.0'
   long-press-timeout:
     description: How many milliseconds a touch must last to count as a long press. Empty leaves Android's own value.
