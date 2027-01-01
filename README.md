@@ -47,7 +47,7 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - uses: 75py/android-acceptance@<commit> # v1.0.0
+      - uses: 75py/android-acceptance@<commit> # main
         with:
           build: ./gradlew :app:assembleAcceptance :acceptance:assembleAcceptance --console=plain
           apk: app/build/outputs/apk/acceptance/app-acceptance.apk
@@ -63,7 +63,7 @@ jobs:
     concurrency:
       group: acceptance-results
     steps:
-      - uses: 75py/android-acceptance/publish@<commit> # v1.0.0
+      - uses: 75py/android-acceptance/publish@<commit> # main
         with:
           result: ${{ needs.acceptance.result }}
 ```
@@ -89,8 +89,9 @@ scripts/check-permissions.sh app-release.apk android.permission.INTERNET
 
 ## Changing something here
 
-The apps pin a commit, so a change here reaches none of them until their own pull request updates it. Dependabot
-opens that once a month when there is a new version tag.
+The apps pin a commit of `main`, so a change here reaches none of them until their own pull request updates it. Dependabot
+opens that once a month, and the acceptance tests of the app run on it first. Do not add version tags: without them,
+Dependabot takes the newest commit of `main`.
 
 `python3 -m unittest discover tests` checks the scripts (needs Pillow). The workflow also runs everything with a
 made-up app on real emulators.
