@@ -7,7 +7,8 @@ set -euo pipefail
 end="$1" folder="$2"
 shift 2
 rm -rf "$folder"
-# A group of its own, so that everything that the command started can be stopped with it.
+# A session of its own, so that everything that the command started can be stopped with it. A group is not enough:
+# "timeout", for example, starts another one.
 setsid "$@" &
 command=$!
 while kill -0 "$command" 2> /dev/null; do
@@ -42,9 +43,9 @@ while kill -0 "$command" 2> /dev/null; do
   echo "The end of the log of the device:"
   tail -100 "$folder/log.txt"
 
-  kill -TERM -- "-$command" 2> /dev/null || true
-  for _ in $(seq 10); do kill -0 "$command" 2> /dev/null || break; sleep 1; done
-  kill -KILL -- "-$command" 2> /dev/null || true
+  pkill -TERM -s "$command" || true
+  for _ in $(seq 10); do pgrep -s "$command" > /dev/null || break; sleep 1; done
+  pkill -KILL -s "$command" || true
   echo "::error::The tests took too long and were stopped. What the device was doing is in the folder \"hang\" of the results."
   exit 124
 done

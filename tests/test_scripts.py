@@ -227,13 +227,13 @@ class Hang(Case):
                 shutil.rmtree(self.dir / "bin")
 
     def test_stops_a_command_and_what_it_started(self):
-        run = self.run_until(1, f"trap '' TERM; (sleep 30; touch '{self.dir}/late') & echo $! > '{self.dir}/pid'; wait; sleep 30")
+        run = self.run_until(1, f"trap '' TERM; sleep 31 & echo $! > pid; timeout 30 sleep 32 & echo $! >> pid; wait; sleep 30")
         self.assertEqual(run.returncode, 124, run.stdout + run.stderr)
         self.assertIn("started: logcat", run.stdout)
         self.assertIn("started: logcat", (self.dir / "hang/log.txt").read_text())
         time.sleep(0.5)
-        state = self.sh("ps", "-o", "stat=", "-p", (self.dir / "pid").read_text().strip()).stdout
-        self.assertTrue(state.strip() in ("", "Z"), state)
+        for pid in (self.dir / "pid").read_text().split():
+            self.assertIn(self.sh("ps", "-o", "stat=", "-p", pid).stdout.strip(), ("", "Z"))
 
     def test_goes_on_when_the_device_does_not_answer(self):
         run = self.run_until(0, "sleep 300", adb="echo offline; exit 1")
@@ -247,8 +247,12 @@ class Hang(Case):
         self.assertNotIn("took too long", self.report(True, ACCEPTANCE_HANG=str(hang)))
         hang.mkdir()
         (hang / "screen.png").write_bytes(self.shot("opens").read_bytes())
+        cut = self.module / "build/outputs/TEST-cut.xml"
+        cut.write_text('<testsuite><testcase name="opens"')  # The tests were stopped while they wrote it.
         page = self.report(False, ACCEPTANCE_HANG=str(hang))
+        cut.unlink()
         self.assertIn("took too long", page)
+        self.assertIn("TEST-cut.xml cannot be read", page)
         self.assertIn("hang/screen.png", page)
         shutil.rmtree(hang)
         self.report(True, ACCEPTANCE_HANG=str(hang))  # Nothing is left of an earlier run.
@@ -501,6 +505,8 @@ class Breaks(Case):
         (self.dir / "hang").mkdir()
         run = self.breaks("check", "acceptance", "silent", page)
         self.assertIn("took too long", run.stderr)
+        table = self.sh("sh", "-c", f'echo "$1" | python3 {ROOT}/scripts/breaks.py table', "-", run.stdout).stdout
+        self.assertIn("時間切れで止めた", table)
         self.assertNotEqual(run.returncode, 0)
 
     def pull_request(self, *runs, change='tap("save")'):

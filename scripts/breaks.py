@@ -266,10 +266,11 @@ def check(module, id, report):
     missed = [name for name in b["expect"] if name not in failed]
     reasons = {name: why(name, text, report.parent) for name in failed}
     line = {"module": module, "id": id, "what": b["what"], "expect": b["expect"], "ran": len(results), "failed": failed, "why": reasons}
+    line["hung"] = (report.parent / "hang").exists()
     print("BREAK-RESULT " + json.dumps(line, ensure_ascii=False))
     if not results:
         sys.exit("No test ran")
-    if (report.parent / "hang").exists():
+    if line["hung"]:
         sys.exit("The tests were stopped because they took too long, so nobody knows what they noticed")
     if missed:
         sys.exit(f"Not noticed by {missed}")
@@ -303,6 +304,8 @@ def table():
         missed = [name for name in b["expect"] if name not in failed]
         if not ran:
             verdict = "試験が動かなかった"
+        elif b.get("hung"):
+            verdict = "時間切れで止めた(気づいたかは不明)"
         elif not b["expect"]:
             # No test is expected to notice, so a failure has most likely another reason.
             verdict = "画像の比較で見る" + ("(予想外の試験が失敗。理由を確かめる)" if failed else "")
