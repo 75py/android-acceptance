@@ -46,6 +46,14 @@ while kill -0 "$command" 2> /dev/null; do
   pkill -TERM -s "$command" || true
   for _ in $(seq 10); do pgrep -s "$command" > /dev/null || break; sleep 1; done
   pkill -KILL -s "$command" || true
+  # Gradle does the work in a daemon, which has a session of its own and may come from an earlier step. Its workers are in
+  # that session. Only on a build machine: elsewhere, the daemons may belong to other work.
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then
+    for daemon in $(pgrep -f '^[^ ]*java .*org[.]gradle[.]launcher[.]daemon[.]bootstrap[.]GradleDaemon' || true); do
+      session=$(ps -o sess= -p "$daemon" | tr -d ' ') || continue
+      pkill -KILL -s "$session" || true
+    done
+  fi
   echo "::error::The tests took too long and were stopped. What the device was doing is in the folder \"hang\" of the results."
   exit 124
 done

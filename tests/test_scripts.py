@@ -210,14 +210,14 @@ class Crashes(Case):
 class Hang(Case):
     """With an adb that answers, or that hangs itself."""
 
-    def run_until(self, seconds, command, adb='echo "TestRunner: started: $*"'):
+    def run_until(self, seconds, command, adb='echo "TestRunner: started: $*"', **env):
         (self.dir / "bin").mkdir()
         fake = self.dir / "bin/adb"
         fake.write_text(f"#!/bin/sh\n{adb}\n")
         fake.chmod(0o755)
         path = f"{fake.parent}:{os.environ['PATH']}"
         until = int(time.time()) + seconds
-        return self.sh(ROOT / "scripts/run-until.sh", until, self.dir / "hang", "bash", "-c", command, PATH=path)
+        return self.sh(ROOT / "scripts/run-until.sh", until, self.dir / "hang", "bash", "-c", command, PATH=path, **env)
 
     def test_leaves_a_command_alone_that_ends_in_time(self):
         for code in (0, 3):
@@ -234,6 +234,14 @@ class Hang(Case):
         time.sleep(0.5)
         for pid in (self.dir / "pid").read_text().split():
             self.assertIn(self.sh("ps", "-o", "stat=", "-p", pid).stdout.strip(), ("", "Z"))
+
+    @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS"), "It would stop the Gradle daemons of this machine.")
+    def test_stops_the_daemon_of_gradle(self):
+        name = "/jdk/bin/java -cp gradle.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon"
+        daemon = subprocess.Popen(["bash", "-c", f"exec -a '{name}' sleep 40"], start_new_session=True)
+        self.addCleanup(daemon.kill)
+        self.assertEqual(self.run_until(1, "sleep 30", GITHUB_ACTIONS="true").returncode, 124)
+        self.assertEqual(daemon.wait(5), -9)
 
     def test_goes_on_when_the_device_does_not_answer(self):
         run = self.run_until(0, "sleep 300", adb="echo offline; exit 1")
