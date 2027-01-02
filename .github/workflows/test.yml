@@ -66,3 +66,12 @@ jobs:
         run: |
           if scripts/check-permissions.sh app.apk android.permission.INTERNET android.permission.VIBRATE; then exit 1; fi
           if scripts/check-permissions.sh README.md android.permission.INTERNET; then exit 1; fi
+      - name: Notice an app that cannot be an update
+        run: |
+          tests/build-app.sh newer.apk 2
+          KEY=other.jks tests/build-app.sh other-key.apk 2
+          scripts/check-update.sh app.apk newer.apk
+          scripts/check-update.sh app.apk app.apk
+          if scripts/check-update.sh newer.apk app.apk; then exit 1; fi
+          if scripts/check-update.sh app.apk other-key.apk; then exit 1; fi
+          if scripts/check-update.sh app.apk README.md; then exit 1; fi

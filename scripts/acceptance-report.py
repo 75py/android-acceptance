@@ -15,6 +15,8 @@ ACCEPTANCE_ONLY    The annotation of the tests that ran, when these are not all.
 ACCEPTANCE_FLAVOR  The variant that was tested. The tests of the others, in src/<flavor>, are left out, and the
                    page goes to <report folder>/<flavor>. Its old screenshots are in <folder of main>/<flavor>.
 ACCEPTANCE_LABEL   What the page calls the variant.
+ACCEPTANCE_UPDATE_FROM  The published version, when the tests update from it. The tests in scripts/ are then left out,
+                   and no screenshots are compared.
 ANDROID_API        Shown in the title when only some tests ran.
 """
 import collections
@@ -29,6 +31,7 @@ import xml.etree.ElementTree as ET
 flavor = os.environ.get("ACCEPTANCE_FLAVOR", "")
 label = os.environ.get("ACCEPTANCE_LABEL") or flavor
 only = os.environ.get("ACCEPTANCE_ONLY")
+update_from = os.environ.get("ACCEPTANCE_UPDATE_FROM")
 module, report = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]) / flavor
 before = pathlib.Path(sys.argv[3]) / flavor if len(sys.argv) > 3 else None
 SMALL = 0.003  # A change of less than this share of the screen is listed as a small one.
@@ -41,7 +44,7 @@ code = list((module / "src").rglob("*.kt"))
 sources = [f for f in code if not flavor or f.relative_to(module / "src").parts[0] in ("main", flavor)]
 others = {name for f in code if f not in sources for name in re.findall(TEST, f.read_text())}  # Only in other variants.
 expected = collections.Counter(name for f in sources for name in re.findall(TEST, f.read_text()))
-for script in (module.parent / "scripts").glob("*-test.py"):
+for script in [] if update_from else (module.parent / "scripts").glob("*-test.py"):
     expected.update(re.findall(r'^NAME = "(\w+)"', script.read_text(), re.M))
 if only:
     expected = collections.Counter(name for f in sources for name in re.findall(rf"@{only}\s+{TEST}", f.read_text()))
@@ -173,7 +176,9 @@ def differences():
 
 
 changes = ["## 画面の変化", ""]
-if before is None or not any(before.glob("*.png")):
+if update_from:
+    pass  # These screens belong to other tests than those of main.
+elif before is None or not any(before.glob("*.png")):
     changes += ["mainの画像がまだないため、比べていません。", ""]
 else:
     try:
@@ -200,20 +205,27 @@ else:
 good = not problems and bool(expected)
 print("\n".join([f"{'✅' if good else '❌'} {passed.total()} of {expected.total()} tests passed.", *problems, "", *rows, ""]))
 people = sum("👤" in line for line in checklist)
+title = f"更新の試験の結果({update_from}から)" if update_from else "受け入れ試験の結果"
 page = [
-    f"# 受け入れ試験の結果{': ' + label if label else ''}{' (Android API ' + os.environ.get('ANDROID_API', '') + ')' if only else ''}",
+    f"# {title}{': ' + label if label else ''}{' (Android API ' + os.environ.get('ANDROID_API', '') + ')' if only else ''}",
     "",
     f"{'✅ 合格' if good else '❌ 不合格'}: {expected.total()}件の試験のうち{passed.total()}件が成功しました。"
     + (f"👤の{people}項目は自動では試せません。" if people else ""),
     *[f"- {p}" for p in problems],
     "",
 ]
+if update_from:
+    page += [
+        f"公開中の{update_from}を入れて設定し、そこへ新しい版を上書きで入れて、残るべきものが残るかを試しました。"
+        "どちらもソースからビルドし、**試験用の鍵で署名したもの**です。Google Playが配るファイルそのものではありません。",
+        "",
+    ]
 if "GITHUB_RUN_ID" in os.environ:
     env = os.environ
     repo = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}"
     page += [f"`{env.get('GITHUB_HEAD_REF') or env['GITHUB_REF_NAME']}`, [run]({repo}/actions/runs/{env['GITHUB_RUN_ID']})", ""]
 if not only:
-    page += [*changes, "## 「こう動くべき」の一覧", *checklist, ""]
+    page += [*([] if update_from else changes), "## 「こう動くべき」の一覧", *checklist, ""]
 page += ["## 試験ごとの画面", ""]
 (report / "README.md").write_text("\n".join(page + sections), encoding="utf-8")
 if path := os.environ.get("GITHUB_STEP_SUMMARY"):
