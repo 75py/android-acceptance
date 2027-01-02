@@ -98,14 +98,18 @@ install and would not notice when an update loses them. Put the tests of the upd
         with:
           module: update
           name: acceptance-results-update
-          # The version on Google Play. Raise it in the first pull request after a release.
-          update-from: '1.3.0'
+          update-from: published
           update-build: ./gradlew :app:assembleAcceptance --console=plain
           update-apk: app/build/outputs/apk/acceptance/app-acceptance.apk
           build: ./gradlew :app:assembleAcceptance :update:assembleAcceptance --console=plain
           apk: app/build/outputs/apk/acceptance/app-acceptance.apk
           test: ./gradlew :update:connectedAcceptanceAndroidTest --console=plain
 ```
+
+`published` is the newest [release](https://docs.github.com/en/repositories/releasing-projects-on-github) of the app's
+repository that is not a prerelease and has a tag of only numbers and dots, such as `1.3.0`. So make a build for testers
+a prerelease, and turn it into a full release once everybody gets it. Without such a release, the run fails. The tag of
+one version also works, but somebody has to raise it after every release.
 
 Each test removes the app, installs `/data/local/tmp/published.apk` with `pm install`, sets everything up, and then
 installs `/data/local/tmp/new.apk` with `pm install -r`. Both are release builds signed with a **test key**, the debug

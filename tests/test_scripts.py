@@ -150,6 +150,27 @@ class Published(Case):
         self.assertNotEqual(self.sh(script, "2.0", "true", "app.apk", output, cwd=self.dir / "copy").returncode, 0)
 
 
+class PublishedVersion(Case):
+    def version(self, *releases, fails=False):
+        """Runs the script with a made-up gh, which only applies --jq to these releases."""
+        (self.dir / "bin").mkdir(exist_ok=True)
+        gh = self.dir / "bin/gh"
+        gh.write_text('#!/bin/sh\n' + ("echo 'HTTP 502' >&2; exit 1" if fails else 'while [ "$1" != --jq ]; do shift; done; jq -r "$2" releases'))
+        gh.chmod(0o755)
+        keys = ("tag_name", "prerelease", "draft")
+        (self.dir / "releases").write_text(json.dumps([dict(zip(keys, (*release, False, False))) for release in releases]))
+        return self.sh(ROOT / "scripts/published-version.sh", "me/app", PATH=f"{self.dir / 'bin'}:{os.environ['PATH']}")
+
+    def test_takes_the_newest_full_release_of_google_play(self):
+        run = self.version(("foss-2.0",), ("1.11", True), ("1.12", False, True), ("1.9",), ("1.10",), ("1.10-beta",), ("v3",))
+        self.assertEqual((run.returncode, run.stdout), (0, "1.10\n"), run.stderr)
+
+    def test_fails_when_the_version_is_unknown(self):
+        for run in (self.version(), self.version(("1.0", True), ("foss-1.0",)), self.version(("1.0",), fails=True)):
+            self.assertNotEqual(run.returncode, 0)
+            self.assertEqual(run.stdout, "")
+
+
 class Publish(Case):
     def publish(self, **env):
         self.sh("git", "init", "-q", "--bare", "remote")

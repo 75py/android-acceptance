@@ -38,7 +38,8 @@ inputs:
     default: acceptance-results
   update-from:
     description: >-
-      The tag of the version that is published now, for tests that update from it to the built app. The tests find
+      The tag of the version that is published now, for tests that update from it to the built app. "published" takes
+      the newest GitHub release that is not a prerelease and has a tag of only numbers and dots. The tests find
       both on the device, as /data/local/tmp/published.apk and /data/local/tmp/new.apk. Needs "apk". Both have to be
       signed with the same key, and the debug key of the machine is such a key. CHECKLIST.md is then only about these
       tests, and no screenshots are compared.
@@ -57,11 +58,24 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Find the published version
+      id: published
+      if: inputs.update-from != ''
+      shell: bash
+      env:
+        UPDATE_FROM: ${{ inputs.update-from }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        if [ "$UPDATE_FROM" = published ]; then
+          UPDATE_FROM=$("$GITHUB_ACTION_PATH/scripts/published-version.sh" "$GITHUB_REPOSITORY")
+        fi
+        echo "The tests update from $UPDATE_FROM."
+        echo "version=$UPDATE_FROM" >> "$GITHUB_OUTPUT"
     - name: Build the published version
       if: inputs.update-from != ''
       shell: bash
       env:
-        TAG: ${{ inputs.update-from }}
+        TAG: ${{ steps.published.outputs.version }}
         COMMANDS: ${{ inputs.update-build }}
         APK: ${{ inputs.update-apk }}
       run: '"$GITHUB_ACTION_PATH/scripts/build-published.sh" "$TAG" "$COMMANDS" "$APK" "$RUNNER_TEMP/published.apk"'
@@ -132,7 +146,7 @@ runs:
         ACCEPTANCE_ONLY: ${{ inputs.only }}
         ACCEPTANCE_FLAVOR: ${{ inputs.flavor }}
         ACCEPTANCE_LABEL: ${{ inputs.label }}
-        ACCEPTANCE_UPDATE_FROM: ${{ inputs.update-from }}
+        ACCEPTANCE_UPDATE_FROM: ${{ steps.published.outputs.version || inputs.update-from }}
       run: python3 "$GITHUB_ACTION_PATH/scripts/acceptance-report.py" "$MODULE" acceptance-results acceptance-baseline
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
