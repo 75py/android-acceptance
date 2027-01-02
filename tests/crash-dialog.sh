@@ -7,8 +7,7 @@ dialog() { adb shell dumpsys window windows | grep -c "Application Error: $app" 
 
 # Android shows the dialog at the first crash only with this.
 adb shell settings put global show_first_crash_dialog 1
-adb shell am start -W -a android.settings.SETTINGS > /dev/null
-adb shell am start -W -n "$(adb shell cmd package query-activities --brief -p $app | tr -d '\r ' | grep -m1 "^$app/")"
+adb shell am start -W -n $app/.settings.TopLevelSettingsActivity
 adb shell am crash $app
 for _ in $(seq 15); do
   if [ "$(dialog)" != 0 ]; then break; fi
