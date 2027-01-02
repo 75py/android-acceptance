@@ -134,18 +134,15 @@ def affected(before, after):
 
 
 def needed(old, new, before, after):
-    """The ids of the breaks that have to be tried, and the changed tests for which there is none."""
+    """The ids of the breaks that have to be tried. Verify makes sure that there is one for each test."""
     content = lambda b: b and (sorted(b["expect"]), b["edits"])
     ids = {id for id, b in new.items() if content(old.get(id)) != content(b)}
-    unguarded = []
     for test in sorted(affected(before, after)):
         able = [id for id, b in new.items() if test in b["expect"]]
-        if not able:
-            unguarded.append(test)
-        elif not ids & set(able):
+        if able and not ids & set(able):
             # Prefer a break that is about few tests, so that it says something about this one.
             ids.add(min(able, key=lambda id: len(new[id]["expect"])))
-    return [id for id in new if id in ids], unguarded
+    return [id for id in new if id in ids]
 
 
 def gh(path, *options):
@@ -168,7 +165,7 @@ def text_of(blob):
 
 
 def needed_since(base, head):
-    """{module: (ids, tests without a break)} for the changes from base to head, and the files that they are about."""
+    """{module: ids} for the changes from base to head, and the files that they are about."""
     fork = gh(f"compare/{base}...{head}?per_page=1")["merge_base_commit"]["sha"]
     old, new = files_at(fork), files_at(head)
     result, about = {}, set()
@@ -217,6 +214,8 @@ def verify():
             except (OSError, ValueError) as e:
                 problems.append(f"{module}/{id}: {e}")
             problems += [f"{module}/{id}: there is no test {t}" for t in b["expect"] if t not in tests]
+        unguarded = set(tests) - {t for b in breaks_of(module).values() for t in b["expect"]}
+        problems += [f"{module}: no break in breaks.json is for the test {t}" for t in sorted(unguarded)]
     for problem in problems:
         print(f"::error::{problem}")
     print(f"{count} breaks looked at, {len(problems)} problems.")
@@ -226,7 +225,7 @@ def verify():
 def list_ids(which):
     if which == "needed":
         since = needed_since(os.environ.get("BASE", "main"), os.environ["GITHUB_SHA"])[0]
-        chosen = {module: ids for module, (ids, _) in since.items()}
+        chosen = since
     else:
         chosen = {m: [id for id in breaks_of(m) if which == "all" or id in which.split(",")] for m in modules()}
         if which != "all" and (unknown := set(which.split(",")) - {id for ids in chosen.values() for id in ids}):
@@ -265,10 +264,7 @@ def pull_request():
     pull = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
     head = pull["head"]
     since, about = needed_since(pull["base"]["sha"], head["sha"])
-    for module, (_, unguarded) in since.items():
-        for test in unguarded:
-            print(f"::warning::{module}: {test} is new or different, and no break in breaks.json is for it.")
-    wanted = [f"{module}/{id}" for module, (ids, _) in since.items() for id in ids]
+    wanted = [f"{module}/{id}" for module, ids in since.items() for id in ids]
     if not wanted:
         return print("The pull request changes no test that a break is for.")
     found = noticed_on(head["ref"], head["sha"], about)

@@ -167,7 +167,8 @@ jobs:
 `75py/android-acceptance/breaks` without `list` is the check. Put it before the tests in the job that a pull request
 needs, with `actions: read`. It fails when
 
-- a break does not fit the code any more, or expects a test that does not exist, or
+- a break does not fit the code any more, or expects a test that does not exist,
+- no break is for a test, so nobody knows whether it notices anything, or
 - a pull request changes tests or breaks, and the breaks that this needs were not noticed in a run of `break-check.yml`
   on its branch with the same tests. Needed are the new and changed breaks, and one break for each test that does
   something different now, also through a function or a constant that it uses. Comments do not count.

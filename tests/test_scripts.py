@@ -236,26 +236,26 @@ class Breaks(Case):
         return breaks.needed(BREAKS, new, code, breaks.declarations({"A.kt": changed}))
 
     def test_nothing_is_needed_when_only_words_change(self):
-        self.assertEqual(self.needed(), ([], []))
-        self.assertEqual(self.needed("/** Opens it. */", "// Opens: it \"all\""), ([], []))
-        self.assertEqual(self.needed(new=BREAKS | {"lost": BREAKS["lost"] | {"what": "y"}}), ([], []))
+        self.assertEqual(self.needed(), [])
+        self.assertEqual(self.needed("/** Opens it. */", "// Opens: it \"all\""), [])
+        self.assertEqual(self.needed(new=BREAKS | {"lost": BREAKS["lost"] | {"what": "y"}}), [])
 
     def test_a_changed_test_needs_a_break(self):
-        self.assertEqual(self.needed('tap("save")', 'repeat(3) { tap("save") }'), (["lost"], []))
-        self.assertEqual(self.needed('"title"', '"other"'), (["dead"], []))
+        self.assertEqual(self.needed('tap("save")', 'repeat(3) { tap("save") }'), ["lost"])
+        self.assertEqual(self.needed('"title"', '"other"'), ["dead"])
 
     def test_what_a_test_uses_counts(self):
-        self.assertEqual(self.needed("LONG = 20", "LONG = 60"), (["dead"], []))
-        self.assertEqual(self.needed("find(text, 1)", "find(text, 2)"), (["lost"], []))
-        self.assertEqual(self.needed("seconds: Int) = Unit", "seconds: Int) = retry()")[0], ["dead"])  # For both tests.
-        self.assertEqual(self.needed("clear() = Unit", "clear() = reset()")[0], ["dead"])
+        self.assertEqual(self.needed("LONG = 20", "LONG = 60"), ["dead"])
+        self.assertEqual(self.needed("find(text, 1)", "find(text, 2)"), ["lost"])
+        self.assertEqual(self.needed("seconds: Int) = Unit", "seconds: Int) = retry()"), ["dead"])  # For both tests.
+        self.assertEqual(self.needed("clear() = Unit", "clear() = reset()"), ["dead"])
 
     def test_setup_that_is_gone_needs_a_break_for_each_test(self):
-        self.assertEqual(self.needed("    @Before\n", "")[0], ["dead"])  # For both tests.
-        self.assertEqual(self.needed("    @Before\n    fun setUp() = clear()\n", "")[0], ["dead"])
+        self.assertEqual(self.needed("    @Before\n", ""), ["dead"])  # For both tests.
+        self.assertEqual(self.needed("    @Before\n    fun setUp() = clear()\n", ""), ["dead"])
 
     def test_the_class_of_a_test_counts(self):
-        self.assertEqual(self.needed("class AcceptanceTest {", "class AcceptanceTest : Lenient() {")[0], ["dead"])  # For both tests.
+        self.assertEqual(self.needed("class AcceptanceTest {", "class AcceptanceTest : Lenient() {"), ["dead"])  # For both tests.
         init = lambda text: breaks.declarations({"A.kt": TESTS.replace("    private companion", "    init {\n        " + text + "\n    }\n\n    private companion")})
         self.assertEqual(breaks.affected(init("strict()"), init("lenient()")), {"opens", "saves"})
 
@@ -267,23 +267,23 @@ class Breaks(Case):
         self.assertEqual(breaks.affected(breaks.declarations({"A.kt": TESTS}), everything), {"opens", "saves"})
 
     def test_spaces_count_in_texts_only(self):
-        self.assertEqual(self.needed('"title", LONG', '"title",   LONG'), ([], []))
-        self.assertEqual(self.needed('"title"', '"ti  tle"'), (["dead"], []))
+        self.assertEqual(self.needed('"title", LONG', '"title",   LONG'), [])
+        self.assertEqual(self.needed('"title"', '"ti  tle"'), ["dead"])
         code = lambda text: breaks.declarations({"A.kt": TESTS.replace('"title"', text)})
         self.assertEqual(breaks.affected(code('"a b"'), code('"a  b"')), {"opens"})
         self.assertEqual(breaks.affected(code('"""a\n\nb"""'), code('"""a\nb"""')), {"opens"})
 
     def test_a_new_or_changed_break_is_needed(self):
-        self.assertEqual(self.needed(new=BREAKS | {"new": BREAKS["dead"] | {"id": "new"}}), (["new"], []))
-        self.assertEqual(self.needed(new=BREAKS | {"lost": BREAKS["lost"] | {"expect": []}}), (["lost"], []))
-
-    def test_tells_about_a_test_without_a_break(self):
-        self.assertEqual(self.needed("fun clear() = Unit", "fun clear() = Unit\n\n    @Test\n    fun shares() {}"), ([], ["shares"]))
+        self.assertEqual(self.needed(new=BREAKS | {"new": BREAKS["dead"] | {"id": "new"}}), ["new"])
+        self.assertEqual(self.needed(new=BREAKS | {"lost": BREAKS["lost"] | {"expect": []}}), ["lost"])
 
     def test_urls_are_no_comments(self):
         self.assertIn("//a.b", breaks.declarations({"A.kt": 'fun a() = open("https://a.b") // Go'})["a"])
 
     def module_with(self, old):
+        for flavor in ("foss", "play"):
+            shutil.rmtree(self.module / "src" / flavor)
+        (self.module / "src/main/Both.kt").write_text("@Test\nfun saves() {}\n")
         (self.module / "breaks.json").write_text(json.dumps([
             {"id": "silent", "what": "鳴らない", "expect": ["saves"], "edits": [["AndroidManifest.xml", old, "android.permission.NFC"]]}
         ]))
@@ -306,6 +306,13 @@ class Breaks(Case):
         self.module_with("android.permission.VIBRATE")
         (self.module / "src/main/Both.kt").write_text("@Test\nfun opens() {}\n")
         self.assertIn("there is no test saves", self.breaks("verify").stdout)
+
+    def test_verify_finds_a_test_without_a_break(self):
+        self.module_with("android.permission.VIBRATE")
+        (self.module / "src/main/Both.kt").write_text("@Test\nfun opens() {}\n@Test\nfun saves() {}\n")
+        run = self.breaks("verify")
+        self.assertIn("no break in breaks.json is for the test opens", run.stdout)
+        self.assertNotEqual(run.returncode, 0)
 
     def test_check_passes_only_when_the_test_failed(self):
         self.module_with("android.permission.VIBRATE")
