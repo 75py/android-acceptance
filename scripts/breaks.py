@@ -72,18 +72,20 @@ def is_test_code(path, module):
 
 def declarations(files):
     """The code of each function, constant, class and import in {path: text}, without comments. Equal names are put together."""
-    found, imports = {}, {}
+    found, everything = {}, set()
     for path, text in sorted(files.items()):
         if path.endswith(".py"):
             for name in re.findall(r'^NAME = "(\w+)"', text, re.M):
                 found[name] = "@Test " + text
             continue
-        name, outer, waiting = "", "", []
+        name, outer, waiting, here, imports = "", "", [], {}, {}
         for line in COMMENT.sub(lambda m: m[1] or "", text).splitlines():
             if m := re.match(r"import [\w.`]*?([\w`]+|\*)(?: as (\w+))?\s*$", line):
                 imported = (m[2] or m[1]).strip("`")
-                # Anything can come from a package that is imported as a whole.
-                imports.setdefault("" if imported == "*" else imported, set()).add(line.strip())
+                if imported == "*":
+                    everything.add(line.strip())  # Anything can come from a package that is imported as a whole.
+                else:
+                    imports[imported] = line.strip()
                 continue
             if line.startswith("package "):
                 continue
@@ -97,12 +99,16 @@ def declarations(files):
                     outer = m[1]
                 elif "@Test" in "".join([*waiting, line]):
                     line += f" // {outer}"  # The class of a test can change it, such as with another superclass.
+                elif outer and re.match(r" {4}(?! )[\w ]*\bva[lr] ", plain):
+                    here[outer] += f"\n// {name}"  # It gets its value for every test, also for those that do not use it.
             elif re.match(r" {0,4}init \{", line):
                 name = outer
-            found[name] = found.get(name, "") + "\n" + "\n".join([*waiting, line])
+            here[name] = here.get(name, "") + "\n" + "\n".join([*waiting, line])
             waiting = []
-    for name, lines in imports.items():
-        found[name] = "\n".join([*sorted(lines), found.get(name, "")])
+        for name, code in here.items():
+            used = sorted(imports[word] for word in set(re.findall(r"\w+", code)) & imports.keys())
+            found[name] = "\n".join(filter(None, [found.get(name), code, *used]))
+    found[""] = "\n".join([found.get("", ""), *sorted(everything)])
     # Spaces only matter in a text.
     return {name: BLANK.sub(lambda m: m[1] or " ", text).strip() for name, text in found.items()}
 

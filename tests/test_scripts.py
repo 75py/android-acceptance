@@ -259,10 +259,16 @@ class Breaks(Case):
         init = lambda text: breaks.declarations({"A.kt": TESTS.replace("    private companion", "    init {\n        " + text + "\n    }\n\n    private companion")})
         self.assertEqual(breaks.affected(init("strict()"), init("lenient()")), {"opens", "saves"})
 
+    def test_what_a_class_starts_with_counts_for_each_test(self):
+        code = lambda text: breaks.declarations({"A.kt": TESTS.replace("    private companion", f"    private val start =\n        launch({text})\n\n    private companion")})
+        self.assertEqual(breaks.affected(code("strict()"), code("lenient()")), {"opens", "saves"})
+
     def test_an_import_from_elsewhere_counts(self):
         imports = lambda package: breaks.declarations({"A.kt": f"package x\n\nimport {package}.Color\nimport b.find as look\n" + TESTS.replace('"x"', "Color.RED")})
         self.assertEqual(breaks.affected(imports("a"), imports("b")), {"saves"})
         self.assertEqual(breaks.affected(imports("a"), imports("a")), set())
+        both = lambda a, b: breaks.declarations({f"{x}.kt": f"import {y}.look\n@Test\nfun {x}() = look()\n" for x, y in (("one", a), ("two", b))})
+        self.assertEqual(breaks.affected(both("a", "b"), both("b", "a")), {"one", "two"})
         everything = breaks.declarations({"A.kt": "import a.*\n" + TESTS})
         self.assertEqual(breaks.affected(breaks.declarations({"A.kt": TESTS}), everything), {"opens", "saves"})
 
