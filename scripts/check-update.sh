@@ -10,7 +10,7 @@ describe() {
   name=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$badging")
   code=$(sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p" <<< "$badging")
   key=$("$tools/apksigner" verify --print-certs "$1" | sed -n 's/.*certificate SHA-256 digest: //p')
-  [ -n "$name" ] && [ -n "$code" ] && [ -n "$key" ] || { echo "Cannot read $1" >&2; exit 2; }
+  if [ -z "$name" ] || [ -z "$code" ] || [ -z "$key" ]; then echo "Cannot read $1" >&2; exit 2; fi
   echo "$1: $name, versionCode $code, test key $key"
 }
 describe "$1"
