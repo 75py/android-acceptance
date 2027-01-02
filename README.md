@@ -89,13 +89,14 @@ What the tests must look like:
 
 ## When something crashes
 
-With `apk`, Android shows no dialogs about apps that crash or stop answering during the tests
+With `apk`, Android 9 and newer show no dialogs about apps that crash or stop answering during the tests
 (`hide_error_dialogs`), so that one about another app does not hide the app under test. In exchange, the run looks at
 what Android recorded, and fails when the app under test crashed or stopped answering in any of its processes, even if
 every test passed. The crashes of other apps are only listed on the page with the results.
 
 - A crash that a test causes with `am crash` does not count.
 - Instead of showing the dialog, Android ends an app that stops answering. So a test cannot wait until it answers again.
+- Android 8 and older have no such setting, so the dialogs stay there. The crashes of the app count there too.
 - Tests must not delete or change `hide_error_dialogs`. The dialogs would come back, but the app's crashes still count.
 - Without `apk`, and in `75py/android-acceptance/emulator`, nothing of this happens: the dialogs stay as they are.
 

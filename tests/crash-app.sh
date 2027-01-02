@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes the made-up app go wrong in every way on the emulator, and another app too. No dialog about it may stay.
+# Makes the made-up app go wrong in every way on the emulator, and another app too. From Android 9 on, no dialog may show.
 # Usage: crash-app.sh   (needs adb, and app.apk and other.apk of build-app.sh)
 set -euo pipefail
 
@@ -14,6 +14,10 @@ go_wrong() {  # <package> <how> <what Android writes about it> <text in that>
   for _ in $(seq 60); do
     if [ "$(records "$3" "$4")" != 0 ]; then
       sleep 2
+      if [ "$hidden" != 1 ]; then
+        adb shell am force-stop "$1"  # Closes the dialog.
+        return
+      fi
       if adb shell dumpsys window windows | grep -E "Application (Error|Not Responding)"; then
         echo "A dialog is on the screen after: $*"
         exit 1
@@ -26,7 +30,8 @@ go_wrong() {  # <package> <how> <what Android writes about it> <text in that>
   exit 1
 }
 
-test "$(adb shell settings get global hide_error_dialogs | tr -d '\r')" = 1
+hidden=$(adb shell settings get global hide_error_dialogs | tr -d '\r')
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 28 ]; then test "$hidden" = 1; fi
 adb install app.apk
 adb install other.apk
 if [ "${1:-}" != only-other ]; then

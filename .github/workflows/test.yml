@@ -89,7 +89,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ['37.0', '26', '24']
+        api: ['37.0', '28', '24']  # 28 is the oldest that can hide the dialogs.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
