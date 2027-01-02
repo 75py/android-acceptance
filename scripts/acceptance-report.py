@@ -10,6 +10,9 @@ The folder gets README.md and the screenshots. With the screenshots of main's la
 page also shows which screens changed. That is for people to look at and never fails the run.
 The device logs and the screen contents of failed tests stay in the artifact of the run.
 
+A test that does something again because it did not work the first time writes a line for each time into
+<test>-retries.txt beside its screenshots. The page then says so, also when the test passed.
+
 Environment variables, all optional:
 ACCEPTANCE_ONLY    The annotation of the tests that ran, when these are not all.
 ACCEPTANCE_FLAVOR  The variant that was tested. The tests of the others, in src/<flavor>, are left out, and the
@@ -51,7 +54,7 @@ if only:
 ran, passed, problems = collections.Counter(), collections.Counter(), []
 report.mkdir(parents=True, exist_ok=True)
 files = sorted(p for p in outputs.rglob("*") if p.parent.name != "logcat" and p.suffix in (".png", ".xml", ".txt"))
-rows, sections, shots = [], [], collections.defaultdict(list)
+rows, sections, shots, retries = [], [], collections.defaultdict(list), []
 for xml in sorted(outputs.rglob("TEST-*.xml")):
     for case in ET.parse(xml).getroot().iter("testcase"):
         name = case.get("name")
@@ -70,6 +73,9 @@ for xml in sorted(outputs.rglob("TEST-*.xml")):
         if not any(f.suffix == ".png" and f.stat().st_size for f in mine):
             problems.append(f"{name} left no screenshot.")
         for file in mine:
+            if file.name == f"{name}-retries.txt":
+                retries += [f"{name}: {line}" for line in file.read_text().splitlines() if line]
+                continue
             shutil.copy(file, report / file.name)
             if file.suffix == ".png":
                 shots[name].append(file.name)
@@ -204,6 +210,8 @@ else:
 
 good = not problems and bool(expected)
 print("\n".join([f"{'✅' if good else '❌'} {passed.total()} of {expected.total()} tests passed.", *problems, "", *rows, ""]))
+for retry in retries:
+    print(f"::warning::Tried again in {retry}")
 people = sum("👤" in line for line in checklist)
 title = f"更新の試験の結果({update_from}から)" if update_from else "受け入れ試験の結果"
 page = [
@@ -214,6 +222,8 @@ page = [
     *[f"- {p}" for p in problems],
     "",
 ]
+if retries:
+    page += ["⚠️ 1回でうまくいかず、やり直した操作があります。アプリの不具合かもしれないので、原因を確かめてください。", *[f"- {r}" for r in retries], ""]
 if update_from:
     page += [
         f"公開中の{update_from}を入れて設定し、そこへ新しい版を上書きで入れて、残るべきものが残るかを試しました。"
@@ -230,6 +240,6 @@ page += ["## 試験ごとの画面", ""]
 (report / "README.md").write_text("\n".join(page + sections), encoding="utf-8")
 if path := os.environ.get("GITHUB_STEP_SUMMARY"):
     with open(path, "a", encoding="utf-8") as f:
-        f.write("\n".join([*page[:4], *(f"- {p}" for p in problems), "", "| Test | Result | Time |", "| --- | --- | --- |", *rows, ""]))
+        f.write("\n".join([*page[:4], *(f"- {p}" for p in problems), *(f"- ⚠️ {r}" for r in retries), "", "| Test | Result | Time |", "| --- | --- | --- |", *rows, ""]))
 if not good:
     sys.exit("The acceptance tests did not pass.")

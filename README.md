@@ -20,6 +20,7 @@ This is made for these apps, and the pages with the results are in Japanese.
 | `75py/android-acceptance` | Builds the app, checks that it does not ask for forbidden permissions (`INTERNET` unless told otherwise), runs the tests on an emulator, compares the screenshots with those of `main`, and uploads the results. Fails unless every test ran and passed. |
 | `75py/android-acceptance/publish` | Puts the results in the `acceptance-results` branch, where GitHub shows them as a page. After a success on `main`, also keeps the screenshots in `acceptance-baseline` for the next comparison. |
 | `75py/android-acceptance/docs-only` | Tells whether a pull request only changes documents, so that the tests can be skipped. |
+| `75py/android-acceptance/breaks` | Checks that the tests were tried on a broken app when a pull request changes them. See [below](#do-the-tests-notice-anything). |
 | `75py/android-acceptance/emulator` | Only the emulator, for other tests that need one. |
 
 With `update-from`, the first action also tests an update: it builds the version of that tag too, and the tests can
@@ -81,6 +82,8 @@ What the tests must look like:
   such as `` `opensTheList` 01 02 ``. Every test must be in the list.
 - `acceptance/ignored-areas.txt` (optional) names the parts of screenshots that change by themselves:
   `<screenshot> <left> <top> <right> <bottom>`.
+- A test that does something again because the first time did not work writes a line for each time into
+  `<test>-retries.txt` beside its screenshots. The page with the results then says so.
 - A test that Gradle cannot run, such as one that restarts the device, is a script `scripts/<text>-test.py` with
   a line `NAME = "<test>"`. It writes a `TEST-<text>.xml` like Gradle's.
 
@@ -107,6 +110,69 @@ install and would not notice when an update loses them. Put the tests of the upd
 Each test removes the app, installs `/data/local/tmp/published.apk` with `pm install`, sets everything up, and then
 installs `/data/local/tmp/new.apk` with `pm install -r`. Both are release builds signed with a **test key**, the debug
 key of the machine. So this does not test the files that Google Play delivers, or its key.
+
+## Do the tests notice anything?
+
+A test that passes may have stopped looking. So each module has a `breaks.json`: ways to break the app that a person
+would notice, and the tests that have to fail then.
+
+```json
+[
+ {
+  "id": "widget-dead",
+  "what": "ウィジェットを押してもアプリが開かない",
+  "expect": ["widgetOpensTheApp"],
+  "edits": [["app/src/main/java/.../Widget.kt", "text that is there once", "what it is replaced with"]]
+ }
+]
+```
+
+With `break: <id>`, `75py/android-acceptance` breaks the app in its own copy of the sources, and passes only when these
+tests failed. Each app has a workflow `break-check.yml` that does this for many breaks, one job each, started by hand for
+a branch:
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      breaks:
+        description: '"needed" for what the branch changes, "all", or ids with commas between them'
+        default: needed
+permissions:
+  actions: read
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    outputs:
+      acceptance: ${{ steps.breaks.outputs.acceptance }}
+    steps:
+      - uses: actions/checkout@<commit> # v7.0.1
+      - id: breaks
+        uses: 75py/android-acceptance/breaks@<commit> # main
+        with:
+          list: ${{ inputs.breaks }}
+  acceptance:
+    needs: list
+    if: needs.list.outputs.acceptance != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        id: ${{ fromJSON(needs.list.outputs.acceptance) }}
+    name: acceptance/${{ matrix.id }}  # The check of the pull request looks for this name.
+    # ... and then the steps of acceptance.yml, with "break: ${{ matrix.id }}"
+```
+
+`75py/android-acceptance/breaks` without `list` is the check. Put it before the tests in the job that a pull request
+needs, with `actions: read`. It fails when
+
+- a break does not fit the code any more, or expects a test that does not exist, or
+- a pull request changes tests or breaks, and the breaks that this needs were not noticed in a run of `break-check.yml`
+  on its branch with the same tests. Needed are the new and changed breaks, and one break for each test that does
+  something different now, also through a function or a constant that it uses. Comments do not count.
+
+It cannot see whether a test failed for the right reason. Read the `BREAK-RESULT` lines in the logs of the jobs for that.
 
 To check the permissions of an app by hand, with `ANDROID_HOME` set:
 

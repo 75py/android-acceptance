@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Leaves the files that Gradle leaves after the given tests. All of them pass. The screenshots come
+# Leaves the files that Gradle leaves after the given tests. All pass but the one named by FAIL. The screenshots come
 # from the running emulator when there is one.
 # Usage: fake-tests.sh <acceptance folder> <test...>
 set -euo pipefail
@@ -10,7 +10,10 @@ rm -rf "$output"
 mkdir -p "$output"
 {
   echo '<testsuite>'
-  for name; do echo "<testcase name=\"$name\" time=\"1\"/>"; done
+  for name; do
+    if [ "$name" = "${FAIL:-}" ]; then result='<failure>lost</failure>'; else result=; fi
+    echo "<testcase name=\"$name\" time=\"1\">$result</testcase>"
+  done
   echo '</testsuite>'
 } > "$output/TEST-fake.xml"
 for name; do
@@ -21,3 +24,4 @@ for name; do
     python3 -c 'import sys; from PIL import Image; Image.new("RGB", (100, 100), "white").save(sys.argv[1])' "$output/$name-01-screen.png"
   fi
 done
+[ -z "${FAIL:-}" ]  # Like Gradle, which fails with its tests.

@@ -1,0 +1,16 @@
+[
+ {
+  "id": "no-vibration",
+  "what": "アプリが振動しない",
+  "expect": [
+   "saves"
+  ],
+  "edits": [
+   [
+    "tests/app/AndroidManifest.xml",
+    "android.permission.VIBRATE",
+    "android.permission.NFC"
+   ]
+  ]
+ }
+]
