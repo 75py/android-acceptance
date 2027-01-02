@@ -137,6 +137,9 @@ patiently shell settings put secure notification_badging 0
 "$adb" shell cmd statusbar send-disable-flag notification-icons || true
 # Lets the tests change the language of the device.
 patiently shell settings put global hidden_api_policy 1
+# An app of the system can crash during the start. Digital Wellbeing on Android 17 did, when the quick settings
+# loaded its tile, and the dialog about it then hid the app in every test.
+"$(dirname "$0")/close-crash-dialogs.sh" || echo "Could not make sure that no crash dialog is on the screen."
 if ! "$@"; then
   echo "What crashed on the device:"
   timeout 30 "$adb" logcat -b crash -d | tail -60 || true

@@ -58,6 +58,7 @@ jobs:
             # On old versions, adb gets an input that stays open, so this does not end by itself.
             ended=0; timeout 5 adb shell cat < /dev/null || ended=$?
             test "$ended" = ${{ matrix.api == '37.0' && '0' || '124' }}
+            if [ "${{ matrix.api }}" = 37.0 ]; then tests/crash-dialog.sh; fi
             adb install app.apk
             tests/fake-tests.sh tests/app/acceptance $TESTS
       - name: Notice when adb was not put back
