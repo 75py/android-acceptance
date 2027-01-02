@@ -57,10 +57,20 @@ if only:
     expected = collections.Counter(name for f in sources for name in re.findall(rf"@{only}\s+{TEST}", f.read_text()))
 ran, passed, problems = collections.Counter(), collections.Counter(), []
 report.mkdir(parents=True, exist_ok=True)
+shutil.rmtree(report / "hang", ignore_errors=True)
+hang = pathlib.Path(os.environ.get("ACCEPTANCE_HANG") or "no-such-folder")
+if hang.is_dir():
+    shutil.copytree(hang, report / "hang")
+    problems.append("The tests took too long and were stopped. The folder hang tells what the device was doing.")
 files = sorted(p for p in outputs.rglob("*") if p.parent.name != "logcat" and p.suffix in (".png", ".xml", ".txt"))
 rows, sections, shots, retries = [], [], collections.defaultdict(list), []
 for xml in sorted(outputs.rglob("TEST-*.xml")):
-    for case in ET.parse(xml).getroot().iter("testcase"):
+    try:
+        cases = [*ET.parse(xml).getroot().iter("testcase")]
+    except ET.ParseError as e:  # The tests were stopped while they wrote it.
+        problems.append(f"{xml.name} cannot be read: {e}")
+        continue
+    for case in cases:
         name = case.get("name")
         problem = next((e for tag in ("failure", "error") if (e := case.find(tag)) is not None), None)
         skipped = case.find("skipped") is not None
@@ -240,6 +250,8 @@ page = [
     *[f"- {p}" for p in problems],
     "",
 ]
+if (report / "hang/screen.png").exists():
+    page += ["止めたときの画面:", "", picture("hang/screen.png"), ""]
 if retries:
     page += ["⚠️ 1回でうまくいかず、やり直した操作があります。アプリの不具合かもしれないので、原因を確かめてください。", *[f"- {r}" for r in retries], ""]
 if others_crashed:

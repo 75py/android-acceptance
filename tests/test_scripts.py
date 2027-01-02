@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -206,6 +207,66 @@ class Crashes(Case):
             self.assertIn("Nobody knows whether the app under test crashed", self.page(False, text))
 
 
+class Hang(Case):
+    """With an adb that answers, or that hangs itself."""
+
+    def run_until(self, seconds, command, adb='echo "TestRunner: started: $*"', **env):
+        (self.dir / "bin").mkdir()
+        fake = self.dir / "bin/adb"
+        fake.write_text(f"#!/bin/sh\n{adb}\n")
+        fake.chmod(0o755)
+        path = f"{fake.parent}:{os.environ['PATH']}"
+        until = int(time.time()) + seconds
+        return self.sh(ROOT / "scripts/run-until.sh", until, self.dir / "hang", "bash", "-c", command, PATH=path, **env)
+
+    def test_leaves_a_command_alone_that_ends_in_time(self):
+        for code in (0, 3):
+            with self.subTest(code):
+                self.assertEqual(self.run_until(60, f"exit {code}").returncode, code)
+                self.assertFalse((self.dir / "hang").exists())
+                shutil.rmtree(self.dir / "bin")
+
+    def test_stops_a_command_and_what_it_started(self):
+        run = self.run_until(1, f"trap '' TERM; sleep 31 & echo $! > pid; timeout 30 sleep 32 & echo $! >> pid; wait; sleep 30")
+        self.assertEqual(run.returncode, 124, run.stdout + run.stderr)
+        self.assertIn("started: logcat", run.stdout)
+        self.assertIn("started: logcat", (self.dir / "hang/log.txt").read_text())
+        time.sleep(0.5)
+        for pid in (self.dir / "pid").read_text().split():
+            self.assertIn(self.sh("ps", "-o", "stat=", "-p", pid).stdout.strip(), ("", "Z"))
+
+    @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS"), "It would stop the Gradle daemons of this machine.")
+    def test_stops_the_daemon_of_gradle(self):
+        name = "/jdk/bin/java -cp gradle.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon"
+        daemon = subprocess.Popen(["bash", "-c", f"exec -a '{name}' sleep 40"], start_new_session=True)
+        self.addCleanup(daemon.kill)
+        self.assertEqual(self.run_until(1, "sleep 30", GITHUB_ACTIONS="true").returncode, 124)
+        self.assertEqual(daemon.wait(5), -9)
+
+    def test_goes_on_when_the_device_does_not_answer(self):
+        run = self.run_until(0, "sleep 300", adb="echo offline; exit 1")
+        self.assertEqual(run.returncode, 124, run.stdout + run.stderr)
+        self.assertIn("Did not finish: adb logcat", (self.dir / "hang/log.txt").read_text())
+        self.assertIn("no picture", (self.dir / "hang/screen.txt").read_text())
+
+    def test_the_page_tells_it(self):
+        self.run_tests("opens", "saves", "showsAds", "hasNoAds")
+        hang = self.dir / "hang"
+        self.assertNotIn("took too long", self.report(True, ACCEPTANCE_HANG=str(hang)))
+        hang.mkdir()
+        (hang / "screen.png").write_bytes(self.shot("opens").read_bytes())
+        cut = self.module / "build/outputs/TEST-cut.xml"
+        cut.write_text('<testsuite><testcase name="opens"')  # The tests were stopped while they wrote it.
+        page = self.report(False, ACCEPTANCE_HANG=str(hang))
+        cut.unlink()
+        self.assertIn("took too long", page)
+        self.assertIn("TEST-cut.xml cannot be read", page)
+        self.assertIn("hang/screen.png", page)
+        shutil.rmtree(hang)
+        self.report(True, ACCEPTANCE_HANG=str(hang))  # Nothing is left of an earlier run.
+        self.assertFalse((self.out / "hang").exists())
+
+
 class Published(Case):
     def git(self, *command):
         run = self.sh("git", "-c", "user.name=test", "-c", "user.email=test", *command, cwd=self.dir / "origin")
@@ -250,6 +311,16 @@ class PublishedVersion(Case):
         for run in (self.version(), self.version(("1.0", True), ("foss-1.0",)), self.version(("1.0",), fails=True)):
             self.assertNotEqual(run.returncode, 0)
             self.assertEqual(run.stdout, "")
+
+
+class PrepareLibraries(Case):
+    def test_looks_in_the_copy_first_and_tries_longer(self):
+        for _ in range(2):  # A job can do this twice.
+            self.assertEqual(self.sh(ROOT / "scripts/prepare-libraries.sh", GRADLE_USER_HOME=str(self.dir / "gradle")).returncode, 0)
+        properties = (self.dir / "gradle/gradle.properties").read_text()
+        self.assertEqual(properties.count("systemProp.org.gradle.internal.repository.max.tentatives=7\n"), 1)
+        script = (self.dir / "gradle/init.d/maven-central-copy.gradle").read_text()
+        self.assertIn("maven-central.storage-download.googleapis.com", script)
 
 
 class Publish(Case):
@@ -434,6 +505,17 @@ class Breaks(Case):
             run = self.breaks("check", "acceptance", "silent", page)
             self.assertEqual(run.returncode == 0, passes, run.stdout)
             self.assertIn("鳴らない", self.sh("sh", "-c", f'echo "$1" | python3 {ROOT}/scripts/breaks.py table', "-", run.stdout).stdout)
+
+    def test_check_fails_when_the_tests_hung(self):
+        self.module_with("android.permission.VIBRATE")
+        page = self.dir / "README.md"
+        page.write_text("### ❌ saves\n")
+        (self.dir / "hang").mkdir()
+        run = self.breaks("check", "acceptance", "silent", page)
+        self.assertIn("took too long", run.stderr)
+        table = self.sh("sh", "-c", f'echo "$1" | python3 {ROOT}/scripts/breaks.py table', "-", run.stdout).stdout
+        self.assertIn("時間切れで止めた", table)
+        self.assertNotEqual(run.returncode, 0)
 
     def pull_request(self, *runs, change='tap("save")'):
         """Each run is (the tests of its commit, how its job ended)."""

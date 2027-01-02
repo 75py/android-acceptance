@@ -21,6 +21,12 @@ inputs:
   long-press-timeout:
     description: How many milliseconds a touch must last to count as a long press. Empty leaves Android's own value.
     default: ''
+  stop-after:
+    description: >-
+      How many minutes after the start of this action the tests are stopped when they still run. What the device is
+      doing then is in the results. Choose 5 less than "timeout-minutes" of the job: when GitHub stops the job instead,
+      nothing is left. Empty never stops them.
+    default: ''
   module:
     description: The folder of the tests, with CHECKLIST.md
     default: acceptance
@@ -60,6 +66,15 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Note when the tests have to end
+      id: end
+      shell: bash
+      env:
+        MINUTES: ${{ inputs.stop-after }}
+      run: echo "time=${MINUTES:+$(($(date +%s) + MINUTES * 60))}" >> "$GITHUB_OUTPUT"
+    - name: Prepare Gradle for a Maven Central that refuses it
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/scripts/prepare-libraries.sh"'
     - name: Find the published version
       id: published
       if: inputs.update-from != ''
@@ -121,10 +136,12 @@ runs:
         MODULE: ${{ inputs.module }}
         ANDROID_API: ${{ inputs.android-api }}
         LONG_PRESS_TIMEOUT: ${{ inputs.long-press-timeout }}
+        UNTIL: ${{ steps.end.outputs.time }}
       run: |
         # Without an emulator, the results of an earlier run in the same job would count.
         find "$MODULE" -name 'TEST-*.xml' -path '*/build/*' -delete
-        rm -f "$RUNNER_TEMP/crashes.txt"
+        rm -rf "$RUNNER_TEMP/crashes.txt" "$RUNNER_TEMP/hang"
+        export HANG="$RUNNER_TEMP/hang"
         if [ -n "$NEW_APK" ]; then export APP="$NEW_APK" CRASHES="$RUNNER_TEMP/crashes.txt"; fi
         if [ -n "$UPDATE_FROM" ]; then
           COMMANDS='adb push "$RUNNER_TEMP/published.apk" /data/local/tmp/published.apk
@@ -148,6 +165,7 @@ runs:
         MODULE: ${{ inputs.module }}
         ANDROID_API: ${{ inputs.android-api }}
         ACCEPTANCE_CRASHES: ${{ inputs.apk != '' && format('{0}/crashes.txt', runner.temp) || '' }}
+        ACCEPTANCE_HANG: ${{ runner.temp }}/hang
         ACCEPTANCE_ONLY: ${{ inputs.only }}
         ACCEPTANCE_FLAVOR: ${{ inputs.flavor }}
         ACCEPTANCE_LABEL: ${{ inputs.label }}
