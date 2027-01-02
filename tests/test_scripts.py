@@ -125,6 +125,76 @@ class Report(Case):
         self.assertIn("| opens-01-screen | 0.50% |", page)
 
 
+LINE = "=" * 40
+
+
+def entry(process, reason, tag="data_app_crash", package=None, subject=""):
+    head = f"Process: {process}\nFlags: 0x3\nPackage: {package or process} v1 (1.0)\nForeground: Yes\n{subject}"
+    return tag, f"{LINE}\n2027-01-02 10:00:00 {tag} (text, 99 bytes)\n{head}\n{reason}\n\tat a.b\n\n"
+
+
+def crashes_of(*entries, events="", app="com.example.acceptance"):
+    """What look-for-crashes.sh writes."""
+    text = f"App under test: {app}\n"
+    for kind in ("crash", "native_crash", "anr"):
+        for tag in (f"data_app_{kind}", f"system_app_{kind}"):
+            text += f"Record: {tag}\nDrop box contents: 9 entries\n" + ("".join(e for t, e in entries if t == tag) or "(No entries found.)\n")
+    return text + f"Events:\n--------- beginning of events\n{events}Everything was read.\n"
+
+
+class Crashes(Case):
+    def page(self, passes, text):
+        self.run_tests("opens", "saves", "showsAds", "hasNoAds")
+        file = self.dir / "crashes.txt"
+        if text is not None:
+            file.write_text(text)
+        return self.report(passes, ACCEPTANCE_CRASHES=str(file))
+
+    def test_passes_when_nothing_crashed(self):
+        self.assertNotIn("異常終了", self.page(True, crashes_of()))
+
+    def test_fails_for_each_way_in_which_the_app_goes_wrong(self):
+        app = "com.example.acceptance"
+        for crash, expected in (
+            (entry(app, "java.lang.Error: x"), f"{app} crashed at 2027-01-02 10:00:00: java.lang.Error: x"),
+            (entry(f"{app}:other", "java.lang.Error: x", package=app), f"{app}:other crashed"),
+            (entry("org.example.named", "java.lang.Error: x", package=app), "org.example.named crashed"),
+            (entry(app, "Native crash: SIGSEGV", "data_app_native_crash"), f"{app} crashed in native code"),
+            (entry(app, "CPU usage", "data_app_anr", subject="Subject: Input dispatching timed out\n"), f"{app} stopped answering at 2027-01-02 10:00:00: Input dispatching"),
+            (entry(app, "java.lang.Error: x", "system_app_crash"), f"{app} crashed"),
+        ):
+            with self.subTest(expected):
+                page = self.page(False, crashes_of(entry("com.other", "java.lang.Error: y"), crash))
+                self.assertIn(f"whatever the tests say. {expected}", page)
+                self.assertEqual(page.count("whatever the tests say"), 1)
+
+    def test_only_writes_down_what_other_apps_do(self):
+        # The names start the same, but these are other apps.
+        others = entry("com.example.acceptance2", "java.lang.Error: x"), entry("com.example", "CPU usage", "data_app_anr")
+        page = self.page(True, crashes_of(*others))
+        self.assertIn("- `com.example.acceptance2 crashed", page)
+        self.assertIn("- `com.example stopped answering", page)
+
+    def test_lets_a_test_crash_the_app_on_purpose(self):
+        on_purpose = "android.app.RemoteServiceException$CrashedByAdbException: shell-induced crash"
+        event = "01-02 10:00:00.000  500  600 I am_crash: [7,0,com.example.acceptance,1,android.app.X,shell-induced crash,A.java,1]\n"
+        self.page(True, crashes_of(entry("com.example.acceptance", on_purpose), events=event))
+        self.page(True, crashes_of(events=event))
+        self.page(False, crashes_of(entry("com.example.acceptance", on_purpose), entry("com.example.acceptance", "java.lang.Error: x")))
+
+    def test_sees_what_android_has_only_noted_as_an_event(self):
+        for event in (
+            "01-02 10:00:00.000  500  600 I am_anr  : [0,7,com.example.acceptance:other,1,Input dispatching timed out]\n",
+            "I/am_crash(  500): [7,0,com.example.acceptance,1,java.lang.Error,x,A.java,1]\n",
+        ):
+            self.assertIn("whatever the tests say", self.page(False, crashes_of(events=event)))
+
+    def test_fails_when_nobody_looked(self):
+        whole = crashes_of()
+        for text in (None, "", whole.replace("Everything was read.\n", ""), whole.replace("Drop box contents: 9 entries", "", 1)):
+            self.assertIn("Nobody knows whether the app under test crashed", self.page(False, text))
+
+
 class Published(Case):
     def git(self, *command):
         run = self.sh("git", "-c", "user.name=test", "-c", "user.email=test", *command, cwd=self.dir / "origin")

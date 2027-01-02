@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Makes the made-up app go wrong in every way on the emulator, and another app too. No dialog about it may stay.
+# Usage: crash-app.sh   (needs adb, and app.apk and other.apk of build-app.sh)
+set -euo pipefail
+
+records() { adb shell dumpsys dropbox --print "$1" < /dev/null | grep -c "$2" || true; }
+go_wrong() {  # <package> <how> <what Android writes about it> <text in that>
+  adb shell am start -n "$1/com.example.acceptance.Crasher" --es how "$2"
+  if [ "$2" = anr ]; then
+    # Nobody notices that an app does not answer before it is asked something.
+    sleep 4
+    timeout 60 adb shell input keyevent TAB < /dev/null || true
+  fi
+  for _ in $(seq 60); do
+    if [ "$(records "$3" "$4")" != 0 ]; then
+      sleep 2
+      if adb shell dumpsys window windows | grep -E "Application (Error|Not Responding)"; then
+        echo "A dialog is on the screen after: $*"
+        exit 1
+      fi
+      return
+    fi
+    sleep 1
+  done
+  echo "Android wrote nothing about: $*"
+  exit 1
+}
+
+test "$(adb shell settings get global hide_error_dialogs | tr -d '\r')" = 1
+adb install app.apk
+adb install other.apk
+if [ "${1:-}" != only-other ]; then
+  go_wrong com.example.acceptance main data_app_crash 'the app itself'
+  # Like the tests of the apps do before each test.
+  adb logcat -c
+  go_wrong com.example.acceptance service data_app_crash 'Process: com.example.acceptance:other'
+  go_wrong com.example.acceptance named data_app_crash 'Process: org.example.named'
+  go_wrong com.example.acceptance native data_app_native_crash 'Process: com.example.acceptance$'
+  go_wrong com.example.acceptance anr data_app_anr 'Process: com.example.acceptance$'
+fi
+go_wrong com.example.other main data_app_crash 'Process: com.example.other'
+go_wrong com.example.other anr data_app_anr 'Process: com.example.other'

@@ -2,6 +2,7 @@
 # Starts an emulator of a foldable phone with Google Play, runs the given command and stops the emulator.
 # With ANDROID_API=<level> below 36, it is an ordinary phone with that version of Android.
 # LONG_PRESS_TIMEOUT=<milliseconds> changes how long a touch must last to count as a long press.
+# APP=<package> and CRASHES=<file> write down which apps crashed. Only then, Android shows no dialogs about crashes.
 # Usage: run-on-emulator.sh <command...>   (needs ANDROID_HOME and KVM)
 set -euo pipefail
 
@@ -140,7 +141,15 @@ patiently shell settings put global hidden_api_policy 1
 # An app of the system can crash during the start. Digital Wellbeing on Android 17 did, when the quick settings
 # loaded its tile, and the dialog about it then hid the app in every test.
 "$(dirname "$0")/close-crash-dialogs.sh" || echo "Could not make sure that no crash dialog is on the screen."
-if ! "$@"; then
+# An app that crashes during the tests must not hide the app under test either. Without a dialog, nobody would see that
+# the app under test crashed, so this is never done without looking for that afterwards.
+[ -z "${CRASHES:-}" ] || patiently shell settings put global hide_error_dialogs 1
+passed=1
+"$@" || passed=
+if [ -n "${CRASHES:-}" ]; then
+  "$(dirname "$0")/look-for-crashes.sh" "$APP" "$CRASHES" || echo "Could not see which apps crashed."
+fi
+if [ -z "$passed" ]; then
   echo "What crashed on the device:"
   timeout 30 "$adb" logcat -b crash -d | tail -60 || true
   echo "Why Android itself restarted, if it did:"
