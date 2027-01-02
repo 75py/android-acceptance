@@ -49,10 +49,12 @@ if [ "${1:-}" != only-other ]; then
   adb logcat -c
   go_wrong com.example.acceptance service data_app_crash 'Process: com.example.acceptance:other'
   go_wrong com.example.acceptance named data_app_crash 'Process: org.example.named'
-  # Before the native crash. After one, Android 7 wrote nothing about this, twice, and it is not known why.
   go_wrong com.example.acceptance anr data_app_anr 'Process: com.example.acceptance$'
-  go_wrong com.example.acceptance native data_app_native_crash 'Process: com.example.acceptance$'
 fi
 go_wrong com.example.other main data_app_crash 'Process: com.example.other'
 go_wrong com.example.other anr data_app_anr 'Process: com.example.other'
+# Last, because Android 7 shows the dialog about it only after the app is gone. It then stays and gets all the keys.
+if [ "${1:-}" != only-other ]; then
+  go_wrong com.example.acceptance native data_app_native_crash 'Process: com.example.acceptance$'
+fi
 adb shell settings delete global show_first_crash_dialog
