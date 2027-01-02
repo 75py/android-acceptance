@@ -25,7 +25,8 @@ while kill -0 "$command" 2> /dev/null; do
   look log.txt adb logcat -d -v threadtime & looks+=($!)
   look activities.txt adb shell dumpsys activity activities & looks+=($!)
   look windows.txt adb shell dumpsys window & looks+=($!)
-  look processes.txt adb shell ps -A & looks+=($!)
+  # Android 7 does not know -A and lists everything without it. Newer versions only list everything with it.
+  look processes.txt adb shell 'ps; ps -A' & looks+=($!)
   {
     timeout -k 5 15 adb shell screencap -p /data/local/tmp/hang.png &&
       timeout -k 5 15 adb pull /data/local/tmp/hang.png "$folder/screen.png"
