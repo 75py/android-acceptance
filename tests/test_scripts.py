@@ -1,14 +1,21 @@
 """Tests of the parts that need no emulator. Run: python3 -m unittest discover tests   (needs Pillow and git)"""
+import contextlib
+import io
+import json
 import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import breaks  # noqa: E402
 
 
 class Case(unittest.TestCase):
@@ -52,8 +59,16 @@ class Report(Case):
     def test_fails_when_a_test_failed(self):
         self.run_tests("opens", "saves", "showsAds", "hasNoAds")
         xml = self.module / "build/outputs/TEST-fake.xml"
-        xml.write_text(xml.read_text().replace('name="saves" time="1"/>', 'name="saves" time="1"><failure>lost</failure></testcase>'))
+        xml.write_text(xml.read_text().replace('name="saves" time="1">', 'name="saves" time="1"><failure>lost</failure>'))
         self.assertIn("lost", self.report(False))
+
+    def test_tells_what_was_tried_again(self):
+        self.run_tests("opens", "saves", "showsAds", "hasNoAds")
+        self.assertNotIn("やり直した", self.report(True))
+        (self.module / "build/outputs/saves-retries.txt").write_text("typed 20 again\n")
+        page = self.report(True)
+        self.assertIn("やり直した", page)
+        self.assertIn("- saves: typed 20 again", page)
 
     def test_fails_when_the_checklist_forgets_a_test(self):
         self.run_tests("opens", "saves", "showsAds", "hasNoAds")
@@ -177,6 +192,180 @@ class Publish(Case):
         self.assertIn("## [Play版](play/README.md)\n\n✅ 合格", page)
         self.assertIn("## [F-Droid版](foss/README.md)", page)
         self.assertIn("foss/hasNoAds-01-screen.png", self.files("acceptance-baseline"))
+
+
+TESTS = """
+class AcceptanceTest {
+    @Before
+    fun setUp() = clear()
+
+    /** Opens it. */
+    @Test
+    fun opens() {
+        find("title", LONG)
+    }
+
+    @Test
+    fun saves() {
+        tap("save")
+        val title = "x"
+    }
+
+    private fun tap(text: String) = find(text, 1)
+
+    private fun find(text: String, seconds: Int) = Unit
+
+    private fun clear() = Unit
+
+    private companion object {
+        const val LONG = 20
+    }
+}
+"""
+BREAKS = {
+    "dead": {"id": "dead", "what": "x", "expect": ["opens", "saves"], "edits": [["a", "b", "c"]]},
+    "lost": {"id": "lost", "what": "x", "expect": ["saves"], "edits": [["a", "b", "d"]]},
+}
+
+
+class Breaks(Case):
+    def needed(self, *change, new=BREAKS):
+        code = breaks.declarations({"A.kt": TESTS})
+        changed = TESTS.replace(*change) if change else TESTS
+        self.assertTrue(not change or changed != TESTS)
+        return breaks.needed(BREAKS, new, code, breaks.declarations({"A.kt": changed}))
+
+    def test_nothing_is_needed_when_only_words_change(self):
+        self.assertEqual(self.needed(), [])
+        self.assertEqual(self.needed("/** Opens it. */", "// Opens: it \"all\""), [])
+        self.assertEqual(self.needed(new=BREAKS | {"lost": BREAKS["lost"] | {"what": "y"}}), [])
+
+    def test_a_changed_test_needs_a_break(self):
+        self.assertEqual(self.needed('tap("save")', 'repeat(3) { tap("save") }'), ["lost"])
+        self.assertEqual(self.needed('"title"', '"other"'), ["dead"])
+
+    def test_what_a_test_uses_counts(self):
+        self.assertEqual(self.needed("LONG = 20", "LONG = 60"), ["dead"])
+        self.assertEqual(self.needed("find(text, 1)", "find(text, 2)"), ["lost"])
+        self.assertEqual(self.needed("seconds: Int) = Unit", "seconds: Int) = retry()"), ["dead"])  # For both tests.
+        self.assertEqual(self.needed("clear() = Unit", "clear() = reset()"), ["dead"])
+
+    def test_setup_that_is_gone_needs_a_break_for_each_test(self):
+        self.assertEqual(self.needed("    @Before\n", ""), ["dead"])  # For both tests.
+        self.assertEqual(self.needed("    @Before\n    fun setUp() = clear()\n", ""), ["dead"])
+
+    def test_the_class_of_a_test_counts(self):
+        self.assertEqual(self.needed("class AcceptanceTest {", "class AcceptanceTest : Lenient() {"), ["dead"])  # For both tests.
+        init = lambda text: breaks.declarations({"A.kt": TESTS.replace("    private companion", "    init {\n        " + text + "\n    }\n\n    private companion")})
+        self.assertEqual(breaks.affected(init("strict()"), init("lenient()")), {"opens", "saves"})
+
+    def test_what_a_class_starts_with_counts_for_each_test(self):
+        code = lambda text: breaks.declarations({"A.kt": TESTS.replace("    private companion", f"    private val start =\n        launch({text})\n\n    private companion")})
+        self.assertEqual(breaks.affected(code("strict()"), code("lenient()")), {"opens", "saves"})
+
+    def test_what_follows_a_function_in_a_test_counts(self):
+        code = lambda text: breaks.declarations({"A.kt": TESTS.replace('        val title = "x"', f'        fun headline() = "x"\n        fun other() = 1\n        check(headline(), "{text}")')})
+        self.assertEqual(breaks.affected(code("x"), code("y")), {"saves"})
+
+    def test_an_import_from_elsewhere_counts(self):
+        imports = lambda package: breaks.declarations({"A.kt": f"package x\n\nimport {package}.Color\nimport b.find as look\n" + TESTS.replace('"x"', "Color.RED")})
+        self.assertEqual(breaks.affected(imports("a"), imports("b")), {"saves"})
+        self.assertEqual(breaks.affected(imports("a"), imports("a")), set())
+        both = lambda a, b: breaks.declarations({f"{x}.kt": f"import {y}.look\n@Test\nfun {x}() = look()\n" for x, y in (("one", a), ("two", b))})
+        self.assertEqual(breaks.affected(both("a", "b"), both("b", "a")), {"one", "two"})
+        everything = breaks.declarations({"A.kt": "import a.*\n" + TESTS})
+        self.assertEqual(breaks.affected(breaks.declarations({"A.kt": TESTS}), everything), {"opens", "saves"})
+
+    def test_spaces_count_in_texts_only(self):
+        self.assertEqual(self.needed('"title", LONG', '"title",   LONG'), [])
+        self.assertEqual(self.needed('"title"', '"ti  tle"'), ["dead"])
+        code = lambda text: breaks.declarations({"A.kt": TESTS.replace('"title"', text)})
+        self.assertEqual(breaks.affected(code('"a b"'), code('"a  b"')), {"opens"})
+        self.assertEqual(breaks.affected(code('"""a\n\nb"""'), code('"""a\nb"""')), {"opens"})
+
+    def test_a_new_or_changed_break_is_needed(self):
+        self.assertEqual(self.needed(new=BREAKS | {"new": BREAKS["dead"] | {"id": "new"}}), ["new"])
+        self.assertEqual(self.needed(new=BREAKS | {"lost": BREAKS["lost"] | {"expect": []}}), ["lost"])
+
+    def test_urls_are_no_comments(self):
+        self.assertIn("//a.b", breaks.declarations({"A.kt": 'fun a() = open("https://a.b") // Go'})["a"])
+
+    def module_with(self, old):
+        for flavor in ("foss", "play"):
+            shutil.rmtree(self.module / "src" / flavor)
+        (self.module / "src/main/Both.kt").write_text("@Test\nfun saves() {}\n")
+        (self.module / "breaks.json").write_text(json.dumps([
+            {"id": "silent", "what": "鳴らない", "expect": ["saves"], "edits": [["AndroidManifest.xml", old, "android.permission.NFC"]]}
+        ]))
+
+    def breaks(self, *args):
+        return self.sh("python3", ROOT / "scripts/breaks.py", *args, cwd=self.dir / "app")
+
+    def test_breaks_the_app_and_finds_stale_breaks(self):
+        self.module_with("android.permission.VIBRATE")
+        self.assertEqual(self.breaks("verify").returncode, 0)
+        self.assertEqual(self.breaks("list", "all").stdout, 'acceptance=["silent"]\n')
+        self.assertNotEqual(self.breaks("list", "typo").returncode, 0)
+        self.assertEqual(self.breaks("apply", "acceptance", "silent").returncode, 0)
+        self.assertIn("permission.NFC", (self.dir / "app/AndroidManifest.xml").read_text())
+        run = self.breaks("verify")
+        self.assertIn("is 0 times", run.stdout)
+        self.assertNotEqual(run.returncode, 0)
+
+    def test_verify_finds_a_test_that_does_not_exist(self):
+        self.module_with("android.permission.VIBRATE")
+        (self.module / "src/main/Both.kt").write_text("@Test\nfun opens() {}\n")
+        self.assertIn("there is no test saves", self.breaks("verify").stdout)
+
+    def test_verify_finds_a_test_without_a_break(self):
+        self.module_with("android.permission.VIBRATE")
+        (self.module / "src/main/Both.kt").write_text("@Test\nfun opens() {}\n@Test\nfun saves() {}\n")
+        run = self.breaks("verify")
+        self.assertIn("no break in breaks.json is for the test opens", run.stdout)
+        self.assertNotEqual(run.returncode, 0)
+
+    def test_check_passes_only_when_the_test_failed(self):
+        self.module_with("android.permission.VIBRATE")
+        page = self.dir / "README.md"
+        for text, passes in (("### ❌ saves\n\n```\nlost\n```\n### ✅ opens\n", True), ("### ✅ saves\n### ❌ opens\n", False), ("", False)):
+            page.write_text(text)
+            run = self.breaks("check", "acceptance", "silent", page)
+            self.assertEqual(run.returncode == 0, passes, run.stdout)
+            self.assertIn("鳴らない", self.sh("sh", "-c", f'echo "$1" | python3 {ROOT}/scripts/breaks.py table', "-", run.stdout).stdout)
+
+    def pull_request(self, *runs, change='tap("save")'):
+        """Each run is (the tests of its commit, how its job ended)."""
+        listed = json.dumps([*BREAKS.values()])
+        contents = {"main": TESTS, "head": TESTS.replace(change, "other()")} | {f"run{i}": r[0] for i, r in enumerate(runs)}
+        files = lambda commit: {"acceptance/breaks.json": listed, "acceptance/src/A.kt": contents[commit], "app/A.kt": commit}
+
+        def gh(path):
+            if path.startswith("compare/"):
+                return {"merge_base_commit": {"sha": "main"}}
+            if path.startswith("actions/workflows/"):
+                return {"workflow_runs": [{"id": i, "head_sha": f"run{i}"} for i in range(len(runs))]}
+            end = runs[int(path.split("/")[2])][1]
+            return {"jobs": [{"name": "acceptance/lost", "conclusion": end, "html_url": "https://job"}]}
+
+        event = self.dir / "event.json"
+        event.write_text(json.dumps({"pull_request": {"base": {"sha": "main"}, "head": {"sha": "head", "ref": "fix"}}}))
+        said = io.StringIO()
+        with mock.patch.multiple(breaks, gh=gh, files_at=files, text_of=lambda text: text), contextlib.redirect_stdout(said):
+            with mock.patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event)}):
+                try:
+                    breaks.pull_request()
+                except SystemExit as e:
+                    return e.code, said.getvalue()
+        return 0, said.getvalue()
+
+    def test_pull_request_needs_a_run_with_the_same_tests(self):
+        same = TESTS.replace('tap("save")', "other()")
+        self.assertEqual(self.pull_request()[0], 1)
+        self.assertEqual(self.pull_request((TESTS, "success"))[0], 1)
+        self.assertEqual(self.pull_request((same, "failure"))[0], 1)
+        code, said = self.pull_request((same, "failure"), (same, "success"))
+        self.assertEqual(code, 0)
+        self.assertIn("https://job", said)
 
 
 if __name__ == "__main__":

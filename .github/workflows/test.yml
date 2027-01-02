@@ -76,3 +76,35 @@ jobs:
           if scripts/check-update.sh newer.apk app.apk; then exit 1; fi
           if scripts/check-update.sh app.apk other-key.apk; then exit 1; fi
           if scripts/check-update.sh app.apk README.md; then exit 1; fi
+
+  # The app is broken, and one of two commands fails. That is a success only when the expected test noticed it.
+  break:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Notice a break
+        uses: ./
+        with:
+          break: no-vibration
+          build: tests/build-app.sh app.apk
+          module: tests/app/acceptance
+          test: |
+            adb install app.apk
+            if ! adb shell dumpsys package com.example.acceptance | grep -q VIBRATE; then export FAIL=saves; fi
+            tests/fake-tests.sh tests/app/acceptance opens saves showsAds hasNoAds
+            touch the-next-command-ran
+      - run: test -e the-next-command-ran && git checkout tests/app
+      - name: Miss a break
+        id: missed
+        continue-on-error: true
+        uses: ./
+        with:
+          break: no-vibration
+          build: 'true'
+          module: tests/app/acceptance
+          flavor: play
+          test: tests/fake-tests.sh tests/app/acceptance opens saves showsAds
+      - run: test "${{ steps.missed.outcome }}" = failure && grep -q 'permission.NFC' tests/app/AndroidManifest.xml
