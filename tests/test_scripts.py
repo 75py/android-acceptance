@@ -252,6 +252,16 @@ class PublishedVersion(Case):
             self.assertEqual(run.stdout, "")
 
 
+class PrepareLibraries(Case):
+    def test_looks_in_the_copy_first_and_tries_longer(self):
+        for _ in range(2):  # A job can do this twice.
+            self.assertEqual(self.sh(ROOT / "scripts/prepare-libraries.sh", GRADLE_USER_HOME=str(self.dir / "gradle")).returncode, 0)
+        properties = (self.dir / "gradle/gradle.properties").read_text()
+        self.assertEqual(properties.count("systemProp.org.gradle.internal.repository.max.tentatives=7\n"), 1)
+        script = (self.dir / "gradle/init.d/maven-central-copy.gradle").read_text()
+        self.assertIn("maven-central.storage-download.googleapis.com", script)
+
+
 class Publish(Case):
     def publish(self, **env):
         self.sh("git", "init", "-q", "--bare", "remote")
