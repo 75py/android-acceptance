@@ -22,6 +22,7 @@ This is made for these apps, and the pages with the results are in Japanese.
 | `75py/android-acceptance/docs-only` | Tells whether a pull request only changes documents, so that the tests can be skipped. |
 | `75py/android-acceptance/breaks` | Checks that the tests were tried on a broken app when a pull request changes them. See [below](#do-the-tests-notice-anything). |
 | `75py/android-acceptance/emulator` | Only the emulator, for other tests that need one. |
+| `75py/android-acceptance/libraries` | Maven Central often refuses the build machines (429). This lets Gradle look in the [copy on Google Cloud Storage](https://storage-download.googleapis.com/maven-central/index.html) first and try a refused download for longer. The first action does this too, so it is for the other workflows of an app. |
 
 With `update-from`, the first action also tests an update: it builds the version of that tag too, and the tests can
 install it, use it, and install the new one over it. See [below](#tests-of-an-update).

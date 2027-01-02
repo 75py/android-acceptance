@@ -72,6 +72,9 @@ runs:
       env:
         MINUTES: ${{ inputs.stop-after }}
       run: echo "time=${MINUTES:+$(($(date +%s) + MINUTES * 60))}" >> "$GITHUB_OUTPUT"
+    - name: Prepare Gradle for a Maven Central that refuses it
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/scripts/prepare-libraries.sh"'
     - name: Find the published version
       id: published
       if: inputs.update-from != ''
