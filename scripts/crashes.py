@@ -37,8 +37,12 @@ def read(text):
         process = process[1].strip() if process else f"unknown ({about})"
         # A process can have any name. The packages that run in it are what counts.
         packages = re.findall(r"^Package: ([\w.]+)", head, re.M)
-        reason = re.search(r"^Subject: (.+)$", head, re.M) or re.search(r"^(.*\S.*)$", rest, re.M)
-        found.append(Crash(kind, process, app in packages or belongs(process, app), reason[1].strip() if reason else "", time, body))
+        for line in (r"^Subject: (.+)$", r"^(signal \d.*)$", r"^Caused by: (.+)$", r"^(.*\w.*)$"):
+            if reasons := re.findall(line, rest if line.startswith("^(.*") else body, re.M):
+                break
+        # The first line only tells where it was noticed, and the last cause what it was.
+        reason = (reasons or [""])[-1 if "Caused" in line else 0].strip()
+        found.append(Crash(kind, process, app in packages or belongs(process, app), reason, time, body))
     recorded = {(c.kind, c.process) for c in found}
     for event, values in re.findall(r"am_(crash|anr) *(?:\( *\d+\))?: \[([^\n]*)\]", text.partition("\nEvents:\n")[2]):
         # User, PID, process, flags, and then the reason.

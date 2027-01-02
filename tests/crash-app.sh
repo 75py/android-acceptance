@@ -9,8 +9,12 @@ go_wrong() {  # <package> <how> <what Android writes about it> <text in that>
   adb shell am start -S -n "$1/com.example.acceptance.Crasher" --es how "$2"
   if [ "$2" = anr ]; then
     # Nobody notices that an app does not answer before it is asked something.
+    # Old versions only notice when a second key waits for the first one.
     sleep 4
-    timeout 60 adb shell input keyevent TAB < /dev/null || true
+    for _ in 1 2 3; do
+      timeout 60 adb shell input keyevent TAB < /dev/null > /dev/null 2>&1 &
+      sleep 1
+    done
   fi
   for _ in $(seq 60); do
     if [ "$(records "$3" "$4")" != 0 ]; then

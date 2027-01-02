@@ -157,9 +157,10 @@ class Crashes(Case):
         app = "com.example.acceptance"
         for crash, expected in (
             (entry(app, "java.lang.Error: x"), f"{app} crashed at 2027-01-02 10:00:00: java.lang.Error: x"),
+            (entry(app, "java.lang.Error: x\n\tat a.b\nCaused by: java.lang.Error: y\nCaused by: z"), f"{app} crashed at 2027-01-02 10:00:00: z"),
             (entry(f"{app}:other", "java.lang.Error: x", package=app), f"{app}:other crashed"),
             (entry("org.example.named", "java.lang.Error: x", package=app), "org.example.named crashed"),
-            (entry(app, "Native crash: SIGSEGV", "data_app_native_crash"), f"{app} crashed in native code"),
+            (entry(app, "*** ***\npid: 1\nsignal 11 (SIGSEGV)", "data_app_native_crash"), f"{app} crashed in native code at 2027-01-02 10:00:00: signal 11 (SIGSEGV)"),
             (entry(app, "CPU usage", "data_app_anr", subject="Subject: Input dispatching timed out\n"), f"{app} stopped answering at 2027-01-02 10:00:00: Input dispatching"),
             (entry(app, "java.lang.Error: x", "system_app_crash"), f"{app} crashed"),
         ):
