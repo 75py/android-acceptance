@@ -66,7 +66,7 @@ def broken(b):
 
 def is_test_code(path, module):
     """Whether the file can change what the tests of the module notice."""
-    script = module == "acceptance" and re.fullmatch(r"scripts/[^/]*-test\.py", path)
+    script = module != "update" and re.fullmatch(r"scripts/[^/]*-test\.py", path)
     return bool(script) or path.startswith(f"{module}/src/") and path.endswith(".kt")
 
 
@@ -79,6 +79,7 @@ def declarations(files):
                 found[name] = "@Test " + text
             continue
         name, outer, waiting, here, imports = "", "", [], {}, {}
+        depth, in_object = 0, False
         for line in COMMENT.sub(lambda m: m[1] or "", text).splitlines():
             if m := re.match(r"import [\w.`]*?([\w`]+|\*)(?: as (\w+))?\s*$", line):
                 imported = (m[2] or m[1]).strip("`")
@@ -94,7 +95,13 @@ def declarations(files):
                 continue
             plain = re.sub(r"^(\s*)(?:@[\w:]+(?:\([^)]*\))? )+", r"\1", line)
             if m := DECLARATION.match(plain):
-                name = next(filter(None, m.groups()))
+                inside, name = name, next(filter(None, m.groups()))
+                depth, before = len(line) - len(line.lstrip()), depth
+                if before == 4 and depth > 4 and not in_object:
+                    here[inside] += f"\n// {name}"  # A function in a function. What follows it belongs to both.
+                    depth = before
+                else:
+                    in_object = bool(re.search(r"\b(?:class|object|interface)\b", plain))
                 if m := re.match(rf"{WORDS}class (\w+)", plain):
                     outer = m[1]
                 elif "@Test" in "".join([*waiting, line]):

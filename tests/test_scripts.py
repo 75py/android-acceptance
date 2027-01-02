@@ -263,6 +263,10 @@ class Breaks(Case):
         code = lambda text: breaks.declarations({"A.kt": TESTS.replace("    private companion", f"    private val start =\n        launch({text})\n\n    private companion")})
         self.assertEqual(breaks.affected(code("strict()"), code("lenient()")), {"opens", "saves"})
 
+    def test_what_follows_a_function_in_a_test_counts(self):
+        code = lambda text: breaks.declarations({"A.kt": TESTS.replace('        val title = "x"', f'        fun headline() = "x"\n        fun other() = 1\n        check(headline(), "{text}")')})
+        self.assertEqual(breaks.affected(code("x"), code("y")), {"saves"})
+
     def test_an_import_from_elsewhere_counts(self):
         imports = lambda package: breaks.declarations({"A.kt": f"package x\n\nimport {package}.Color\nimport b.find as look\n" + TESTS.replace('"x"', "Color.RED")})
         self.assertEqual(breaks.affected(imports("a"), imports("b")), {"saves"})

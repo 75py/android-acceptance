@@ -102,9 +102,12 @@ runs:
         UPDATE_FROM: ${{ inputs.update-from }}
         NEW_APK: ${{ inputs.apk }}
         COMMANDS: ${{ inputs.test }}
+        MODULE: ${{ inputs.module }}
         ANDROID_API: ${{ inputs.android-api }}
         LONG_PRESS_TIMEOUT: ${{ inputs.long-press-timeout }}
       run: |
+        # Without an emulator, the results of an earlier run in the same job would count.
+        find "$MODULE" -name 'TEST-*.xml' -path '*/build/*' -delete
         if [ -n "$UPDATE_FROM" ]; then
           COMMANDS='adb push "$RUNNER_TEMP/published.apk" /data/local/tmp/published.apk
           adb push "$NEW_APK" /data/local/tmp/new.apk
