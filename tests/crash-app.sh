@@ -32,6 +32,8 @@ go_wrong() {  # <package> <how> <what Android writes about it> <text in that>
     sleep 1
   done
   echo "Android wrote nothing about: $*"
+  adb shell dumpsys window windows | grep -E "mCurrentFocus|mFocusedApp" || true
+  adb logcat -d -t 200 -s ActivityManager InputDispatcher WindowManager || true
   exit 1
 }
 
@@ -47,8 +49,9 @@ if [ "${1:-}" != only-other ]; then
   adb logcat -c
   go_wrong com.example.acceptance service data_app_crash 'Process: com.example.acceptance:other'
   go_wrong com.example.acceptance named data_app_crash 'Process: org.example.named'
-  go_wrong com.example.acceptance native data_app_native_crash 'Process: com.example.acceptance$'
+  # Before the native crash. After one, Android 7 wrote nothing about this, twice, and it is not known why.
   go_wrong com.example.acceptance anr data_app_anr 'Process: com.example.acceptance$'
+  go_wrong com.example.acceptance native data_app_native_crash 'Process: com.example.acceptance$'
 fi
 go_wrong com.example.other main data_app_crash 'Process: com.example.other'
 go_wrong com.example.other anr data_app_anr 'Process: com.example.other'
