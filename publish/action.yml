@@ -21,12 +21,18 @@ runs:
         merge-multiple: true
         path: acceptance-published
     - shell: bash
-      working-directory: acceptance-published
       env:
         NAME: ${{ inputs.name }}
         RESULT: ${{ inputs.result }}
         TOKEN: ${{ inputs.token }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: |
+        # A run that stopped before the tests, such as at the build, has no results. Its own job already failed then.
+        if [ -z "$(ls -A acceptance-published 2> /dev/null)" ]; then
+          if [ "$RESULT" = success ]; then echo "::error::The tests passed, but there are no results."; exit 1; fi
+          echo "::notice::There are no results to publish, because the job with the tests stopped before it had any."
+          exit 0
+        fi
+        cd acceptance-published
         export REMOTE="${GITHUB_SERVER_URL/:\/\//://x-access-token:$TOKEN@}/$GITHUB_REPOSITORY"
         "$GITHUB_ACTION_PATH/../scripts/publish.sh" "$NAME"

@@ -1,0 +1,10 @@
+name: Prepare Gradle for a Maven Central that refuses it
+description: >-
+  Maven Central often refuses the build machines (429 Too Many Requests). After this step, Gradle looks in Google's copy
+  first and tries a refused download for longer. The main action does this by itself. Use it in the other workflows,
+  before the first Gradle command.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: '"$GITHUB_ACTION_PATH/../scripts/prepare-libraries.sh"'
