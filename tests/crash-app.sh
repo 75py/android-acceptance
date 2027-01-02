@@ -5,7 +5,8 @@ set -euo pipefail
 
 records() { adb shell dumpsys dropbox --print "$1" < /dev/null | grep -c "$2" || true; }
 go_wrong() {  # <package> <how> <what Android writes about it> <text in that>
-  adb shell am start -n "$1/com.example.acceptance.Crasher" --es how "$2"
+  # -S ends what an earlier crash left, and lets Android forget it. After two soon after each other, it shows no dialog.
+  adb shell am start -S -n "$1/com.example.acceptance.Crasher" --es how "$2"
   if [ "$2" = anr ]; then
     # Nobody notices that an app does not answer before it is asked something.
     sleep 4
@@ -32,6 +33,8 @@ go_wrong() {  # <package> <how> <what Android writes about it> <text in that>
 
 hidden=$(adb shell settings get global hide_error_dialogs | tr -d '\r')
 if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 28 ]; then test "$hidden" = 1; fi
+# Otherwise, newer versions show no dialog at the first crash, and its absence would tell nothing.
+adb shell settings put global show_first_crash_dialog 1
 adb install app.apk
 adb install other.apk
 if [ "${1:-}" != only-other ]; then
@@ -45,3 +48,4 @@ if [ "${1:-}" != only-other ]; then
 fi
 go_wrong com.example.other main data_app_crash 'Process: com.example.other'
 go_wrong com.example.other anr data_app_anr 'Process: com.example.other'
+adb shell settings delete global show_first_crash_dialog

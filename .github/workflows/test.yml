@@ -49,6 +49,7 @@ jobs:
           build: |
             tests/build-app.sh app.apk
             PACKAGE=com.example.other tests/build-app.sh other.apk
+            PACKAGE=com.example.dialog tests/build-app.sh dialog.apk
           apk: app.apk
           android-api: ${{ matrix.api }}
           long-press-timeout: '5000'
@@ -124,8 +125,8 @@ jobs:
           grep "$ours org.example.named crashed at .*another process" acceptance-results/README.md
           grep "$ours com.example.acceptance crashed in native code" acceptance-results/README.md
           grep "$ours com.example.acceptance stopped answering" acceptance-results/README.md
-          # Nothing else failed.
-          test "$(grep -c "$ours" acceptance-results/README.md)" = 5
+          # There is no other reason for the failure. Android starts a service again, so it can crash twice.
+          test -z "$(sed -n '/^❌ 不合格/,/^$/p' acceptance-results/README.md | grep '^- ' | grep -v "$ours")"
           grep '4件の試験のうち4件が成功' acceptance-results/README.md
           grep '^- `com.example.other crashed' acceptance-results/README.md
           grep '^- `com.example.other stopped answering' acceptance-results/README.md
