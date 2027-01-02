@@ -66,13 +66,31 @@ if [ "$level" -ge 36 ]; then
   echo "$foldable" >> "$config.new"
   mv "$config.new" "$config"
 fi
+# Gradle closes the input of adb at once. On Android 8 and older, a command can finish before the device reads
+# that, and its answer then gets lost: exit code 255 and no output. Measured on a busy machine with Android 8.0:
+# 41 of 4,000 times, and never with an open input. Gradle does not try again, and no test runs. So adb gets an
+# input that stays open and empty. Do not pipe anything into adb there.
+if [ "$level" -lt 28 ] && [ ! -e "$adb.real" ]; then
+  mv "$adb" "$adb.real"
+  mkfifo "$adb.input"
+  # shellcheck disable=SC2016
+  printf '#!/bin/sh\nexec "$0.real" "$@" <> "$0.input"\n' > "$adb"
+  chmod +x "$adb"
+fi
 # Create the key before the emulator starts. When both create one at the same moment, the emulator
 # trusts the wrong key and stays "unauthorized".
 [ -f "$HOME/.android/adbkey" ] || "$adb" keygen "$HOME/.android/adbkey"
 "$adb" start-server
 "$ANDROID_HOME/emulator/emulator" -avd acceptance -memory 4096 -cores "$cores" -no-window -no-audio \
   -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
-trap '"$adb" emu kill > /dev/null 2>&1 || true' EXIT
+stop() {
+  "$adb" emu kill > /dev/null 2>&1 || true
+  if [ -e "$adb.real" ]; then
+    mv -f "$adb.real" "$adb"
+    rm -f "$adb.input"
+  fi
+}
+trap stop EXIT
 
 for _ in $(seq 150); do
   if ! kill -0 $! 2> /dev/null; then break; fi
