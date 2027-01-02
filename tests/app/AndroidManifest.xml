@@ -1,4 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.acceptance">
     <uses-permission android:name="android.permission.VIBRATE" />
-    <application android:hasCode="false" />
+    <application android:label="Made-up app">
+        <activity android:name="com.example.acceptance.Crasher" android:exported="true" />
+        <service android:name="com.example.acceptance.Crasher$InService" android:process=":other" />
+        <!-- The name of this process does not tell which app it belongs to. -->
+        <service android:name="com.example.acceptance.Crasher$InNamedProcess" android:process="org.example.named" />
+    </application>
 </manifest>

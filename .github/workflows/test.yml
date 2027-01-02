@@ -46,7 +46,10 @@ jobs:
         env:
           TESTS: ${{ matrix.tests }}
         with:
-          build: tests/build-app.sh app.apk
+          build: |
+            tests/build-app.sh app.apk
+            PACKAGE=com.example.other tests/build-app.sh other.apk
+            PACKAGE=com.example.dialog tests/build-app.sh dialog.apk
           apk: app.apk
           android-api: ${{ matrix.api }}
           long-press-timeout: '5000'
@@ -59,8 +62,13 @@ jobs:
             ended=0; timeout 5 adb shell cat < /dev/null || ended=$?
             test "$ended" = ${{ matrix.api == '37.0' && '0' || '124' }}
             if [ "${{ matrix.api }}" = 37.0 ]; then tests/crash-dialog.sh; fi
-            adb install app.apk
+            # What other apps do is written down, and the tests still pass.
+            tests/crash-app.sh only-other
             tests/fake-tests.sh tests/app/acceptance $TESTS
+      - name: Notice when the crashes of other apps are not in the results
+        run: |
+          grep '^- `com.example.other crashed' acceptance-results/README.md
+          grep '^- `com.example.other stopped answering' acceptance-results/README.md
       - name: Notice when adb was not put back
         run: test ! -e "$ANDROID_HOME/platform-tools/adb.real"
       - name: Notice a forbidden permission
@@ -76,6 +84,52 @@ jobs:
           if scripts/check-update.sh newer.apk app.apk; then exit 1; fi
           if scripts/check-update.sh app.apk other-key.apk; then exit 1; fi
           if scripts/check-update.sh app.apk README.md; then exit 1; fi
+
+  # Every test passes, but the app crashed or stopped answering meanwhile. That must be a failure.
+  crash:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['37.0', '28', '24']  # 28 is the oldest that can hide the dialogs.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Crash in every way
+        id: crash
+        continue-on-error: true
+        uses: ./
+        with:
+          build: |
+            tests/build-app.sh app.apk
+            PACKAGE=com.example.other tests/build-app.sh other.apk
+          apk: app.apk
+          android-api: ${{ matrix.api }}
+          module: tests/app/acceptance
+          name: crash-results-${{ matrix.api }}
+          test: |
+            tests/crash-app.sh
+            tests/fake-tests.sh tests/app/acceptance opens saves showsAds hasNoAds
+      - name: Look for each crash in the results
+        env:
+          OUTCOME: ${{ steps.crash.outcome }}
+        run: |
+          cat acceptance-results/crashes.txt
+          sed -n '1,/^## /p' acceptance-results/README.md
+          test "$OUTCOME" = failure
+          ours='^- The app under test failed on its own, whatever the tests say.'
+          grep "$ours com.example.acceptance crashed at .*the app itself" acceptance-results/README.md
+          grep "$ours com.example.acceptance:other crashed at .*another process" acceptance-results/README.md
+          grep "$ours org.example.named crashed at .*another process" acceptance-results/README.md
+          grep "$ours com.example.acceptance crashed in native code" acceptance-results/README.md
+          grep "$ours com.example.acceptance stopped answering" acceptance-results/README.md
+          # There is no other reason for the failure. Android starts a service again, so it can crash twice.
+          test -z "$(sed -n '/^❌ 不合格/,/^$/p' acceptance-results/README.md | grep '^- ' | grep -v "$ours")"
+          grep '4件の試験のうち4件が成功' acceptance-results/README.md
+          grep '^- `com.example.other crashed' acceptance-results/README.md
+          grep '^- `com.example.other stopped answering' acceptance-results/README.md
 
   # The app is broken, and one of two commands fails. That is a success only when the expected test noticed it.
   break:

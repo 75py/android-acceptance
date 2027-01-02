@@ -5,6 +5,7 @@ Usage: acceptance-report.py <acceptance folder> <report folder> [<folder with th
 
 Fails unless every test ran and passed, and acceptance/CHECKLIST.md names each of them. Gradle alone
 is not enough: it reports success when the app could not even be installed.
+Also fails when the app under test crashed or stopped answering, even if every test passed. Other apps only get a line.
 
 The folder gets README.md and the screenshots. With the screenshots of main's last passing run, the
 page also shows which screens changed. That is for people to look at and never fails the run.
@@ -20,6 +21,7 @@ ACCEPTANCE_FLAVOR  The variant that was tested. The tests of the others, in src/
 ACCEPTANCE_LABEL   What the page calls the variant.
 ACCEPTANCE_UPDATE_FROM  The published version, when the tests update from it. The tests in scripts/ are then left out,
                    and no screenshots are compared.
+ACCEPTANCE_CRASHES  What look-for-crashes.sh wrote. Without it, nobody looked whether the app crashed.
 ANDROID_API        Shown in the title when only some tests ran.
 """
 import collections
@@ -30,6 +32,8 @@ import re
 import shutil
 import sys
 import xml.etree.ElementTree as ET
+
+import crashes
 
 flavor = os.environ.get("ACCEPTANCE_FLAVOR", "")
 label = os.environ.get("ACCEPTANCE_LABEL") or flavor
@@ -88,6 +92,18 @@ for xml in sorted(outputs.rglob("TEST-*.xml")):
                 print(f"{file.name}:\n{text[-20000:]}\n")
         sections += lines + [""]
 problems += [f"{name} did not run and pass exactly once." for name in expected | ran if not ran[name] == passed[name] == expected[name]]
+
+others_crashed = []
+if path := os.environ.get("ACCEPTANCE_CRASHES"):
+    try:
+        text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
+        (report / "crashes.txt").write_text(text, encoding="utf-8")
+        _, ours, others_crashed = crashes.read(text)
+        problems += [f"The app under test failed on its own, whatever the tests say. {crash}" for crash in ours]
+        for crash in ours:
+            print(f"{crash}\n{crash.text[:5000]}\n")
+    except (OSError, ValueError) as e:
+        problems.append(f"Nobody knows whether the app under test crashed: {e}")
 
 
 def picture(name, width=130):
@@ -210,6 +226,8 @@ else:
 
 good = not problems and bool(expected)
 print("\n".join([f"{'✅' if good else '❌'} {passed.total()} of {expected.total()} tests passed.", *problems, "", *rows, ""]))
+for crash in others_crashed:
+    print(f"Does not count: {crash}")
 for retry in retries:
     print(f"::warning::Tried again in {retry}")
 people = sum("👤" in line for line in checklist)
@@ -224,6 +242,13 @@ page = [
 ]
 if retries:
     page += ["⚠️ 1回でうまくいかず、やり直した操作があります。アプリの不具合かもしれないので、原因を確かめてください。", *[f"- {r}" for r in retries], ""]
+if others_crashed:
+    page += [
+        "次の異常終了は、ほかのアプリのものか、試験がわざと起こしたものです。合否には入れていません。",
+        "",
+        *[f"- `{crash}`" for crash in others_crashed],
+        "",
+    ]
 if update_from:
     page += [
         f"公開中の{update_from}を入れて設定し、そこへ新しい版を上書きで入れて、残るべきものが残るかを試しました。"

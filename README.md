@@ -17,7 +17,7 @@ This is made for these apps, and the pages with the results are in Japanese.
 
 | Action | What it does |
 | --- | --- |
-| `75py/android-acceptance` | Builds the app, checks that it does not ask for forbidden permissions (`INTERNET` unless told otherwise), runs the tests on an emulator, compares the screenshots with those of `main`, and uploads the results. Fails unless every test ran and passed. |
+| `75py/android-acceptance` | Builds the app, checks that it does not ask for forbidden permissions (`INTERNET` unless told otherwise), runs the tests on an emulator, compares the screenshots with those of `main`, and uploads the results. Fails unless every test ran and passed, and when the app crashed meanwhile. See [below](#when-something-crashes). |
 | `75py/android-acceptance/publish` | Puts the results in the `acceptance-results` branch, where GitHub shows them as a page. After a success on `main`, also keeps the screenshots in `acceptance-baseline` for the next comparison. |
 | `75py/android-acceptance/docs-only` | Tells whether a pull request only changes documents, so that the tests can be skipped. |
 | `75py/android-acceptance/breaks` | Checks that the tests were tried on a broken app when a pull request changes them. See [below](#do-the-tests-notice-anything). |
@@ -86,6 +86,19 @@ What the tests must look like:
   `<test>-retries.txt` beside its screenshots. The page with the results then says so.
 - A test that Gradle cannot run, such as one that restarts the device, is a script `scripts/<text>-test.py` with
   a line `NAME = "<test>"`. It writes a `TEST-<text>.xml` like Gradle's.
+
+## When something crashes
+
+With `apk`, Android 9 and newer show no dialogs about apps that crash or stop answering during the tests
+(`hide_error_dialogs`), so that one about another app does not hide the app under test. In exchange, the run looks at
+what Android recorded, and fails when the app under test crashed or stopped answering in any of its processes, even if
+every test passed. The crashes of other apps are only listed on the page with the results.
+
+- A crash that a test causes with `am crash` does not count.
+- Instead of showing the dialog, Android ends an app that stops answering. So a test cannot wait until it answers again.
+- Android 8 and older have no such setting, so the dialogs stay there. The crashes of the app count there too.
+- Tests must not delete or change `hide_error_dialogs`. The dialogs would come back, but the app's crashes still count.
+- Without `apk`, and in `75py/android-acceptance/emulator`, nothing of this happens: the dialogs stay as they are.
 
 ## Tests of an update
 

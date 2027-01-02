@@ -8,7 +8,9 @@ inputs:
     description: Shell commands that run the tests while the emulator is on. They can use adb.
     required: true
   apk:
-    description: The built app, to check its permissions. Without it, nothing is checked.
+    description: >-
+      The built app, to check its permissions, and to fail when it crashes or stops answering during the tests, in any of
+      its processes. Without it, neither is checked.
     default: ''
   forbidden-permissions:
     description: Permissions that the app must not have, separated by spaces. Empty checks nothing.
@@ -122,6 +124,8 @@ runs:
       run: |
         # Without an emulator, the results of an earlier run in the same job would count.
         find "$MODULE" -name 'TEST-*.xml' -path '*/build/*' -delete
+        rm -f "$RUNNER_TEMP/crashes.txt"
+        if [ -n "$NEW_APK" ]; then export APP="$NEW_APK" CRASHES="$RUNNER_TEMP/crashes.txt"; fi
         if [ -n "$UPDATE_FROM" ]; then
           COMMANDS='adb push "$RUNNER_TEMP/published.apk" /data/local/tmp/published.apk
           adb push "$NEW_APK" /data/local/tmp/new.apk
@@ -143,6 +147,7 @@ runs:
       env:
         MODULE: ${{ inputs.module }}
         ANDROID_API: ${{ inputs.android-api }}
+        ACCEPTANCE_CRASHES: ${{ inputs.apk != '' && format('{0}/crashes.txt', runner.temp) || '' }}
         ACCEPTANCE_ONLY: ${{ inputs.only }}
         ACCEPTANCE_FLAVOR: ${{ inputs.flavor }}
         ACCEPTANCE_LABEL: ${{ inputs.label }}
