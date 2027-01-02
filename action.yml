@@ -134,7 +134,7 @@ runs:
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: always()
       with:
-        name: ${{ inputs.break != '' && format('break-{0}-{1}', inputs.module, inputs.break) || inputs.name }}
+        name: ${{ inputs.break != '' && format('{0}-break-{1}', inputs.name, inputs.break) || inputs.name }}
         path: acceptance-results
         if-no-files-found: error
         retention-days: 90
