@@ -60,6 +60,8 @@ jobs:
             test "$ended" = ${{ matrix.api == '37.0' && '0' || '124' }}
             adb install app.apk
             tests/fake-tests.sh tests/app/acceptance $TESTS
+      - name: Notice when adb was not put back
+        run: test ! -e "$ANDROID_HOME/platform-tools/adb.real"
       - name: Notice a forbidden permission
         run: |
           if scripts/check-permissions.sh app.apk android.permission.INTERNET android.permission.VIBRATE; then exit 1; fi

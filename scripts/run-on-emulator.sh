@@ -83,7 +83,14 @@ fi
 "$adb" start-server
 "$ANDROID_HOME/emulator/emulator" -avd acceptance -memory 4096 -cores "$cores" -no-window -no-audio \
   -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
-trap '"$adb" emu kill > /dev/null 2>&1 || true' EXIT
+stop() {
+  "$adb" emu kill > /dev/null 2>&1 || true
+  if [ -e "$adb.real" ]; then
+    mv -f "$adb.real" "$adb"
+    rm -f "$adb.input"
+  fi
+}
+trap stop EXIT
 
 for _ in $(seq 150); do
   if ! kill -0 $! 2> /dev/null; then break; fi
