@@ -2,7 +2,7 @@
 # Starts an emulator of a foldable phone with Google Play, runs the given command and stops the emulator.
 # With ANDROID_API=<level> below 36, it is an ordinary phone with that version of Android.
 # LONG_PRESS_TIMEOUT=<milliseconds> changes how long a touch must last to count as a long press.
-# APP=<package> and CRASHES=<file> write down which apps crashed. Only then, Android 9 and newer
+# APP=<apk> and CRASHES=<file> write down which apps crashed. Only then, Android 9 and newer
 # show no dialogs about crashes.
 # Usage: run-on-emulator.sh <command...>   (needs ANDROID_HOME and KVM)
 set -euo pipefail

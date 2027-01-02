@@ -111,10 +111,7 @@ runs:
         # Without an emulator, the results of an earlier run in the same job would count.
         find "$MODULE" -name 'TEST-*.xml' -path '*/build/*' -delete
         rm -f "$RUNNER_TEMP/crashes.txt"
-        if [ -n "$NEW_APK" ]; then
-          APP=$("$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)" dump packagename "$NEW_APK")
-          export APP CRASHES="$RUNNER_TEMP/crashes.txt"
-        fi
+        if [ -n "$NEW_APK" ]; then export APP="$NEW_APK" CRASHES="$RUNNER_TEMP/crashes.txt"; fi
         if [ -n "$UPDATE_FROM" ]; then
           COMMANDS='adb push "$RUNNER_TEMP/published.apk" /data/local/tmp/published.apk
           adb push "$NEW_APK" /data/local/tmp/new.apk

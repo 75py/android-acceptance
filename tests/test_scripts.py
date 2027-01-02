@@ -135,7 +135,7 @@ def entry(process, reason, tag="data_app_crash", package=None, subject=""):
 
 def crashes_of(*entries, events="", app="com.example.acceptance"):
     """What look-for-crashes.sh writes."""
-    text = f"App under test: {app}\n"
+    text = f"App under test: {app}\nIts other processes: org.example.named org.example.second \n"
     for kind in ("crash", "native_crash", "anr"):
         for tag in (f"data_app_{kind}", f"system_app_{kind}"):
             text += f"Record: {tag}\nDrop box contents: 9 entries\n" + ("".join(e for t, e in entries if t == tag) or "(No entries found.)\n")
@@ -182,11 +182,21 @@ class Crashes(Case):
         self.page(True, crashes_of(entry("com.example.acceptance", on_purpose), events=event))
         self.page(True, crashes_of(events=event))
         self.page(False, crashes_of(entry("com.example.acceptance", on_purpose), entry("com.example.acceptance", "java.lang.Error: x")))
+        # Only the one on purpose is recorded yet.
+        later = event.replace("shell-induced crash", "x")
+        self.page(False, crashes_of(entry("com.example.acceptance", on_purpose), events=event + later))
+
+    def test_counts_a_crash_once(self):
+        event = "01-02 10:00:00.000  500  600 I am_crash: [7,0,com.example.acceptance,1,java.lang.Error,x,A.java,1]\n"
+        recorded = entry("com.example.acceptance", "java.lang.Error: x")
+        for text, count in ((crashes_of(recorded, events=event), 1), (crashes_of(recorded, events=event * 2), 2)):
+            self.assertEqual(self.page(False, text).count("whatever the tests say"), count)
 
     def test_sees_what_android_has_only_noted_as_an_event(self):
         for event in (
             "01-02 10:00:00.000  500  600 I am_anr  : [0,7,com.example.acceptance:other,1,Input dispatching timed out]\n",
             "I/am_crash(  500): [7,0,com.example.acceptance,1,java.lang.Error,x,A.java,1]\n",
+            "I/am_crash(  500): [7,0,org.example.named,1,java.lang.Error,x,A.java,1]\n",
         ):
             self.assertIn("whatever the tests say", self.page(False, crashes_of(events=event)))
 
