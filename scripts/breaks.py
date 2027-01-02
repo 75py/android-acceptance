@@ -97,6 +97,8 @@ def declarations(files):
                     outer = m[1]
                 elif "@Test" in "".join([*waiting, line]):
                     line += f" // {outer}"  # The class of a test can change it, such as with another superclass.
+            elif re.match(r" {0,4}init \{", line):
+                name = outer
             found[name] = found.get(name, "") + "\n" + "\n".join([*waiting, line])
             waiting = []
     for name, lines in imports.items():

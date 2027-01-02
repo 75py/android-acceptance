@@ -256,6 +256,8 @@ class Breaks(Case):
 
     def test_the_class_of_a_test_counts(self):
         self.assertEqual(self.needed("class AcceptanceTest {", "class AcceptanceTest : Lenient() {")[0], ["dead"])  # For both tests.
+        init = lambda text: breaks.declarations({"A.kt": TESTS.replace("    private companion", "    init {\n        " + text + "\n    }\n\n    private companion")})
+        self.assertEqual(breaks.affected(init("strict()"), init("lenient()")), {"opens", "saves"})
 
     def test_an_import_from_elsewhere_counts(self):
         imports = lambda package: breaks.declarations({"A.kt": f"package x\n\nimport {package}.Color\nimport b.find as look\n" + TESTS.replace('"x"', "Color.RED")})
