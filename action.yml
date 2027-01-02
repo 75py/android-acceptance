@@ -11,7 +11,7 @@ inputs:
     description: The built app, to check its permissions. Without it, nothing is checked.
     default: ''
   forbidden-permissions:
-    description: Permissions that the app must not have, separated by spaces
+    description: Permissions that the app must not have, separated by spaces. Empty checks nothing.
     default: android.permission.INTERNET
   android-api:
     description: The version of Android, like 37.0 or 24. From 36 on, the device is a foldable.
@@ -66,7 +66,7 @@ runs:
         COMMANDS: ${{ inputs.build }}
       run: bash -eo pipefail -c "$COMMANDS"
     - name: Check the permissions of the app
-      if: inputs.apk != ''
+      if: inputs.apk != '' && inputs.forbidden-permissions != ''
       shell: bash
       env:
         APK: ${{ inputs.apk }}
