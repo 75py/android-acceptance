@@ -26,6 +26,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import urllib.parse
 
 WORKFLOW = "break-check.yml"
 COMMENT = re.compile(r'("""[\s\S]*?"""|"(?:\\.|[^"\\\n])*")|/\*[\s\S]*?\*/|//[^\n]*')
@@ -77,7 +78,7 @@ def declarations(files):
             for name in re.findall(r'^NAME = "(\w+)"', text, re.M):
                 found[name] = "@Test " + text
             continue
-        name, waiting = "", []
+        name, outer, waiting = "", "", []
         for line in COMMENT.sub(lambda m: m[1] or "", text).splitlines():
             if m := re.match(r"import [\w.`]*?([\w`]+|\*)(?: as (\w+))?\s*$", line):
                 imported = (m[2] or m[1]).strip("`")
@@ -92,6 +93,10 @@ def declarations(files):
             plain = re.sub(r"^(\s*)(?:@[\w:]+(?:\([^)]*\))? )+", r"\1", line)
             if m := DECLARATION.match(plain):
                 name = next(filter(None, m.groups()))
+                if m := re.match(rf"{WORDS}class (\w+)", plain):
+                    outer = m[1]
+                elif "@Test" in "".join([*waiting, line]):
+                    line += f" // {outer}"  # The class of a test can change it, such as with another superclass.
             found[name] = found.get(name, "") + "\n" + "\n".join([*waiting, line])
             waiting = []
     for name, lines in imports.items():
@@ -181,7 +186,7 @@ def needed_since(base, head):
 def noticed_on(branch, head, about):
     """{module/id: link} of the breaks that were noticed on the branch by the same tests."""
     wanted, found = files_at(head), {}
-    for run in gh(f"actions/workflows/{WORKFLOW}/runs?per_page=50&branch={branch}")["workflow_runs"]:
+    for run in gh(f"actions/workflows/{WORKFLOW}/runs?per_page=50&branch={urllib.parse.quote(branch, safe='')}")["workflow_runs"]:
         try:
             tried = files_at(run["head_sha"])
         except OSError:
