@@ -30,6 +30,7 @@ import sys
 WORKFLOW = "break-check.yml"
 COMMENT = re.compile(r'("""[\s\S]*?"""|"(?:\\.|[^"\\\n])*")|/\*[\s\S]*?\*/|//[^\n]*')
 WORDS = r"(?:(?:private|protected|internal|public|override|inline|suspend|operator|infix|abstract|open|data|enum) )*"
+BLANK = re.compile(r'("""[\s\S]*?"""|"(?:\\.|[^"\\\n])*")|\s+')
 DECLARATION = re.compile(
     rf"^(?: {{0,8}}{WORDS}fun (?:<[^>]+> )?(?:[\w.<>?]+\.)?(\w+)"  # Also the functions of a companion object.
     rf"| {{0,4}}{WORDS}(?:const val|val|var|class|object|interface) (\w+)"
@@ -69,8 +70,8 @@ def is_test_code(path, module):
 
 
 def declarations(files):
-    """The code of each function, constant and class in {path: text}, without comments. Equal names are put together."""
-    found = {}
+    """The code of each function, constant, class and import in {path: text}, without comments. Equal names are put together."""
+    found, imports = {}, {}
     for path, text in sorted(files.items()):
         if path.endswith(".py"):
             for name in re.findall(r'^NAME = "(\w+)"', text, re.M):
@@ -78,7 +79,12 @@ def declarations(files):
             continue
         name, waiting = "", []
         for line in COMMENT.sub(lambda m: m[1] or "", text).splitlines():
-            if not line.strip() or line.startswith(("import ", "package ")):
+            if m := re.match(r"import [\w.`]*?([\w`]+|\*)(?: as (\w+))?\s*$", line):
+                imported = (m[2] or m[1]).strip("`")
+                # Anything can come from a package that is imported as a whole.
+                imports.setdefault("" if imported == "*" else imported, set()).add(line.strip())
+                continue
+            if line.startswith("package "):
                 continue
             if re.match(r"\s*@\w", line) and not re.search(r"\b(fun|val|var|class|object) ", line):
                 waiting.append(line)  # An annotation belongs to what comes after it.
@@ -88,7 +94,10 @@ def declarations(files):
                 name = next(filter(None, m.groups()))
             found[name] = found.get(name, "") + "\n" + "\n".join([*waiting, line])
             waiting = []
-    return {name: " ".join(text.split()) for name, text in found.items()}
+    for name, lines in imports.items():
+        found[name] = "\n".join([*sorted(lines), found.get(name, "")])
+    # Spaces only matter in a text.
+    return {name: BLANK.sub(lambda m: m[1] or " ", text).strip() for name, text in found.items()}
 
 
 def tests_in(code):
@@ -97,8 +106,12 @@ def tests_in(code):
 
 def affected(before, after):
     """The tests that do something different now."""
-    changed = {name for name in after if before.get(name) != after[name]}
-    uses = {name: set(re.findall(r"\w+", text)) & after.keys() for name, text in after.items()}
+    names = before.keys() | after.keys()
+    changed = {name for name in names if before.get(name) != after.get(name)}
+    uses = {name: set(re.findall(r"\w+", after.get(name, ""))) & names for name in names}
+    is_setup = lambda text: bool(SETUP.search(text))
+    if any(is_setup(text) and not is_setup(after.get(name, "")) for name, text in before.items()):
+        return tests_in(after)  # Something that ran for every test does not any more.
     setup = {name for name, text in after.items() if SETUP.search(text)} | {""}
     result = set()
     for test in tests_in(after):

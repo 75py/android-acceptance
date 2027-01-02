@@ -250,6 +250,24 @@ class Breaks(Case):
         self.assertEqual(self.needed("seconds: Int) = Unit", "seconds: Int) = retry()")[0], ["dead"])  # For both tests.
         self.assertEqual(self.needed("clear() = Unit", "clear() = reset()")[0], ["dead"])
 
+    def test_setup_that_is_gone_needs_a_break_for_each_test(self):
+        self.assertEqual(self.needed("    @Before\n", "")[0], ["dead"])  # For both tests.
+        self.assertEqual(self.needed("    @Before\n    fun setUp() = clear()\n", "")[0], ["dead"])
+
+    def test_an_import_from_elsewhere_counts(self):
+        imports = lambda package: breaks.declarations({"A.kt": f"package x\n\nimport {package}.Color\nimport b.find as look\n" + TESTS.replace('"x"', "Color.RED")})
+        self.assertEqual(breaks.affected(imports("a"), imports("b")), {"saves"})
+        self.assertEqual(breaks.affected(imports("a"), imports("a")), set())
+        everything = breaks.declarations({"A.kt": "import a.*\n" + TESTS})
+        self.assertEqual(breaks.affected(breaks.declarations({"A.kt": TESTS}), everything), {"opens", "saves"})
+
+    def test_spaces_count_in_texts_only(self):
+        self.assertEqual(self.needed('"title", LONG', '"title",   LONG'), ([], []))
+        self.assertEqual(self.needed('"title"', '"ti  tle"'), (["dead"], []))
+        code = lambda text: breaks.declarations({"A.kt": TESTS.replace('"title"', text)})
+        self.assertEqual(breaks.affected(code('"a b"'), code('"a  b"')), {"opens"})
+        self.assertEqual(breaks.affected(code('"""a\n\nb"""'), code('"""a\nb"""')), {"opens"})
+
     def test_a_new_or_changed_break_is_needed(self):
         self.assertEqual(self.needed(new=BREAKS | {"new": BREAKS["dead"] | {"id": "new"}}), (["new"], []))
         self.assertEqual(self.needed(new=BREAKS | {"lost": BREAKS["lost"] | {"expect": []}}), (["lost"], []))
