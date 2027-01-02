@@ -5,7 +5,7 @@ inputs:
     description: Shell commands that run while the emulator is on. They can use adb.
     required: true
   android-api:
-    description: The version of Android, like 37.0 or 26. From 36 on, the device is a foldable.
+    description: The version of Android, like 37.0 or 24. From 36 on, the device is a foldable.
     default: '37.0'
   long-press-timeout:
     description: How many milliseconds a touch must last to count as a long press. Empty leaves Android's own value.

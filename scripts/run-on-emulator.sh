@@ -19,7 +19,12 @@ api="${ANDROID_API:-37.0}"
 # Since 36.1, the names of the images have a minor version, like 37.0.
 level="${api%.*}"
 if [ "$level" -ge 28 ]; then flavor=google_apis_playstore; else flavor=google_apis; fi
-image="system-images;android-$api;$flavor;x86_64"
+abi=x86_64
+cores=4
+# The 64-bit images of Android 7 never finish starting on the build machines. The 32-bit one with Google Play does.
+# It is also what the tests of android-emulator-runner use there, with 2 cores.
+if [ "$level" -lt 26 ]; then flavor=google_apis_playstore; abi=x86; cores=2; fi
+image="system-images;android-$api;$flavor;$abi"
 tools="$ANDROID_HOME/cmdline-tools/latest/bin"
 adb="$ANDROID_HOME/platform-tools/adb"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"  # So that the given command can use adb.
@@ -65,7 +70,7 @@ fi
 # trusts the wrong key and stays "unauthorized".
 [ -f "$HOME/.android/adbkey" ] || "$adb" keygen "$HOME/.android/adbkey"
 "$adb" start-server
-"$ANDROID_HOME/emulator/emulator" -avd acceptance -memory 4096 -cores 4 -no-window -no-audio \
+"$ANDROID_HOME/emulator/emulator" -avd acceptance -memory 4096 -cores "$cores" -no-window -no-audio \
   -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
 trap '"$adb" emu kill > /dev/null 2>&1 || true' EXIT
 
