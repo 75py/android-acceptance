@@ -22,6 +22,9 @@ This is made for these apps, and the pages with the results are in Japanese.
 | `75py/android-acceptance/docs-only` | Tells whether a pull request only changes documents, so that the tests can be skipped. |
 | `75py/android-acceptance/emulator` | Only the emulator, for other tests that need one. |
 
+With `update-from`, the first action also tests an update: it builds the version of that tag too, and the tests can
+install it, use it, and install the new one over it. See [below](#tests-of-an-update).
+
 The inputs are described in the `action.yml` of each.
 
 ## How to use them
@@ -80,6 +83,30 @@ What the tests must look like:
   `<screenshot> <left> <top> <right> <bottom>`.
 - A test that Gradle cannot run, such as one that restarts the device, is a script `scripts/<text>-test.py` with
   a line `NAME = "<test>"`. It writes a `TEST-<text>.xml` like Gradle's.
+
+## Tests of an update
+
+People get a new version over the one that they have, with their settings in it. The other tests start with a fresh
+install and would not notice when an update loses them. Put the tests of the update in a module of their own, such as
+`update/`, with its own `CHECKLIST.md`, and run them in a workflow of their own:
+
+```yaml
+      - uses: 75py/android-acceptance@<commit> # main
+        with:
+          module: update
+          name: acceptance-results-update
+          # The version on Google Play. Raise it in the first pull request after a release.
+          update-from: '1.3.0'
+          update-build: ./gradlew :app:assembleAcceptance --console=plain
+          update-apk: app/build/outputs/apk/acceptance/app-acceptance.apk
+          build: ./gradlew :app:assembleAcceptance :update:assembleAcceptance --console=plain
+          apk: app/build/outputs/apk/acceptance/app-acceptance.apk
+          test: ./gradlew :update:connectedAcceptanceAndroidTest --console=plain
+```
+
+Each test removes the app, installs `/data/local/tmp/published.apk` with `pm install`, sets everything up, and then
+installs `/data/local/tmp/new.apk` with `pm install -r`. Both are release builds signed with a **test key**, the debug
+key of the machine. So this does not test the files that Google Play delivers, or its key.
 
 To check the permissions of an app by hand, with `ANDROID_HOME` set:
 

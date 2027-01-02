@@ -78,6 +78,18 @@ class Report(Case):
         self.assertIn("(Android API 26)", page)
         self.assertNotIn("一覧", page)
 
+    def test_update_is_only_about_its_own_tests(self):
+        (self.dir / "app/scripts").mkdir()
+        (self.dir / "app/scripts/restart-test.py").write_text('NAME = "comesBack"\n')
+        self.run_tests("opens", "saves", "showsAds", "hasNoAds")
+        page = self.report(True, ACCEPTANCE_UPDATE_FROM="1.2.0")
+        self.assertIn("# 更新の試験の結果(1.2.0から)", page)
+        self.assertIn("試験用の鍵", page)
+        self.assertIn("「こう動くべき」の一覧", page)
+        self.assertNotIn("画面の変化", page)
+        self.run_tests("opens", "showsAds", "hasNoAds")
+        self.report(False, ACCEPTANCE_UPDATE_FROM="1.2.0")
+
     def test_leaves_out_the_other_variant(self):
         self.run_tests("opens", "saves", "hasNoAds")
         page = self.report(True, ACCEPTANCE_FLAVOR="foss", ACCEPTANCE_LABEL="F-Droid版")
@@ -96,6 +108,31 @@ class Report(Case):
         page = self.report(True)
         self.assertIn("4枚のうち3枚は変化なし", page)
         self.assertIn("| opens-01-screen | 0.50% |", page)
+
+
+class Published(Case):
+    def git(self, *command):
+        run = self.sh("git", "-c", "user.name=test", "-c", "user.email=test", *command, cwd=self.dir / "origin")
+        self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_builds_the_sources_of_the_tag(self):
+        (self.dir / "origin").mkdir()
+        self.git("init", "-q", "-b", "main")
+        for version in ("old", "new"):
+            (self.dir / "origin/version").write_text(version)
+            self.git("add", "-A")
+            self.git("commit", "-qm", version)
+            if version == "old":
+                self.git("tag", "1.0")
+        self.sh("git", "clone", "-q", "--depth", "1", f"file://{self.dir}/origin", "copy")
+        script = ROOT / "scripts/build-published.sh"
+        output = self.dir / "temp/published.apk"
+        output.parent.mkdir()
+        run = self.sh(script, "1.0", "cp version app.apk", "app.apk", output, cwd=self.dir / "copy")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(output.read_text(), "old")
+        self.assertEqual((self.dir / "copy/version").read_text(), "new")
+        self.assertNotEqual(self.sh(script, "2.0", "true", "app.apk", output, cwd=self.dir / "copy").returncode, 0)
 
 
 class Publish(Case):
