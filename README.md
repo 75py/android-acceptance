@@ -55,6 +55,7 @@ jobs:
         with:
           build: ./gradlew :app:assembleAcceptance :acceptance:assembleAcceptance --console=plain
           apk: app/build/outputs/apk/acceptance/app-acceptance.apk
+          stop-after: 15  # See "When the tests hang".
           test: ./gradlew :acceptance:connectedAcceptanceAndroidTest --console=plain
 
   # A separate job, because only this one may write to the repository.
@@ -99,6 +100,16 @@ every test passed. The crashes of other apps are only listed on the page with th
 - Android 8 and older have no such setting, so the dialogs stay there. The crashes of the app count there too.
 - Tests must not delete or change `hide_error_dialogs`. The dialogs would come back, but the app's crashes still count.
 - Without `apk`, and in `75py/android-acceptance/emulator`, nothing of this happens: the dialogs stay as they are.
+
+## When the tests hang
+
+When a job reaches its `timeout-minutes`, GitHub stops everything, and nothing tells why. With `stop-after`, the action
+stops the tests itself that many minutes after its own start. The run fails, and the folder `hang` of the results has a
+picture of the screen, the log of the device, its activities, windows and processes, and what each Java program of the
+build machine (Gradle, for example) was doing. The end of the log is also in the log of the job.
+
+Choose 5 minutes less than `timeout-minutes`. Writing all this down takes up to 4 minutes when the device does not answer,
+and the steps before the action need time too. Only the tests are stopped, not the build or the start of the emulator.
 
 ## Tests of an update
 

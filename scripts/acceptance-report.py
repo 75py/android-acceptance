@@ -105,6 +105,12 @@ if path := os.environ.get("ACCEPTANCE_CRASHES"):
     except (OSError, ValueError) as e:
         problems.append(f"Nobody knows whether the app under test crashed: {e}")
 
+shutil.rmtree(report / "hang", ignore_errors=True)
+hang = pathlib.Path(os.environ.get("ACCEPTANCE_HANG") or "no-such-folder")
+if hang.is_dir():
+    shutil.copytree(hang, report / "hang")
+    problems.insert(0, "The tests took too long and were stopped. The folder hang tells what the device was doing.")
+
 
 def picture(name, width=130):
     return f'<a href="{name}"><img src="{name}" width="{width}"></a>'
@@ -240,6 +246,8 @@ page = [
     *[f"- {p}" for p in problems],
     "",
 ]
+if (report / "hang/screen.png").exists():
+    page += ["止めたときの画面:", "", picture("hang/screen.png"), ""]
 if retries:
     page += ["⚠️ 1回でうまくいかず、やり直した操作があります。アプリの不具合かもしれないので、原因を確かめてください。", *[f"- {r}" for r in retries], ""]
 if others_crashed:

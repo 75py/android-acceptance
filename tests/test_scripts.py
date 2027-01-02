@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -204,6 +205,54 @@ class Crashes(Case):
         whole = crashes_of()
         for text in (None, "", whole.replace("Everything was read.\n", ""), whole.replace("Drop box contents: 9 entries", "", 1)):
             self.assertIn("Nobody knows whether the app under test crashed", self.page(False, text))
+
+
+class Hang(Case):
+    """With an adb that answers, or that hangs itself."""
+
+    def run_until(self, seconds, command, adb='echo "TestRunner: started: $*"'):
+        (self.dir / "bin").mkdir()
+        fake = self.dir / "bin/adb"
+        fake.write_text(f"#!/bin/sh\n{adb}\n")
+        fake.chmod(0o755)
+        path = f"{fake.parent}:{os.environ['PATH']}"
+        until = int(time.time()) + seconds
+        return self.sh(ROOT / "scripts/run-until.sh", until, self.dir / "hang", "bash", "-c", command, PATH=path)
+
+    def test_leaves_a_command_alone_that_ends_in_time(self):
+        for code in (0, 3):
+            with self.subTest(code):
+                self.assertEqual(self.run_until(60, f"exit {code}").returncode, code)
+                self.assertFalse((self.dir / "hang").exists())
+                shutil.rmtree(self.dir / "bin")
+
+    def test_stops_a_command_and_what_it_started(self):
+        run = self.run_until(1, f"trap '' TERM; (sleep 30; touch '{self.dir}/late') & echo $! > '{self.dir}/pid'; wait; sleep 30")
+        self.assertEqual(run.returncode, 124, run.stdout + run.stderr)
+        self.assertIn("started: logcat", run.stdout)
+        self.assertIn("started: logcat", (self.dir / "hang/log.txt").read_text())
+        time.sleep(0.5)
+        state = self.sh("ps", "-o", "stat=", "-p", (self.dir / "pid").read_text().strip()).stdout
+        self.assertTrue(state.strip() in ("", "Z"), state)
+
+    def test_goes_on_when_the_device_does_not_answer(self):
+        run = self.run_until(0, "sleep 300", adb="echo offline; exit 1")
+        self.assertEqual(run.returncode, 124, run.stdout + run.stderr)
+        self.assertIn("Did not finish: adb logcat", (self.dir / "hang/log.txt").read_text())
+        self.assertIn("no picture", (self.dir / "hang/screen.txt").read_text())
+
+    def test_the_page_tells_it(self):
+        self.run_tests("opens", "saves", "showsAds", "hasNoAds")
+        hang = self.dir / "hang"
+        self.assertNotIn("took too long", self.report(True, ACCEPTANCE_HANG=str(hang)))
+        hang.mkdir()
+        (hang / "screen.png").write_bytes(self.shot("opens").read_bytes())
+        page = self.report(False, ACCEPTANCE_HANG=str(hang))
+        self.assertIn("took too long", page)
+        self.assertIn("hang/screen.png", page)
+        shutil.rmtree(hang)
+        self.report(True, ACCEPTANCE_HANG=str(hang))  # Nothing is left of an earlier run.
+        self.assertFalse((self.out / "hang").exists())
 
 
 class Published(Case):
@@ -434,6 +483,15 @@ class Breaks(Case):
             run = self.breaks("check", "acceptance", "silent", page)
             self.assertEqual(run.returncode == 0, passes, run.stdout)
             self.assertIn("鳴らない", self.sh("sh", "-c", f'echo "$1" | python3 {ROOT}/scripts/breaks.py table', "-", run.stdout).stdout)
+
+    def test_check_fails_when_the_tests_hung(self):
+        self.module_with("android.permission.VIBRATE")
+        page = self.dir / "README.md"
+        page.write_text("### ❌ saves\n")
+        (self.dir / "hang").mkdir()
+        run = self.breaks("check", "acceptance", "silent", page)
+        self.assertIn("took too long", run.stderr)
+        self.assertNotEqual(run.returncode, 0)
 
     def pull_request(self, *runs, change='tap("save")'):
         """Each run is (the tests of its commit, how its job ended)."""

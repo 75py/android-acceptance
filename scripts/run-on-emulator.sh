@@ -4,6 +4,7 @@
 # LONG_PRESS_TIMEOUT=<milliseconds> changes how long a touch must last to count as a long press.
 # APP=<apk> and CRASHES=<file> write down which apps crashed. Only then, Android 9 and newer
 # show no dialogs about crashes.
+# UNTIL=<seconds since 1970> and HANG=<folder> stop a command that still runs then. See run-until.sh.
 # Usage: run-on-emulator.sh <command...>   (needs ANDROID_HOME and KVM)
 set -euo pipefail
 
@@ -86,7 +87,7 @@ fi
 "$ANDROID_HOME/emulator/emulator" -avd acceptance -memory 4096 -cores "$cores" -no-window -no-audio \
   -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
 stop() {
-  "$adb" emu kill > /dev/null 2>&1 || true
+  timeout 30 "$adb" emu kill > /dev/null 2>&1 || true
   if [ -e "$adb.real" ]; then
     mv -f "$adb.real" "$adb"
     rm -f "$adb.input"
@@ -146,6 +147,7 @@ patiently shell settings put global hidden_api_policy 1
 # the app under test crashed, so this is never done without looking for that afterwards. Android 8 and older always
 # show the dialogs.
 [ -z "${CRASHES:-}" ] || [ "$level" -lt 28 ] || patiently shell settings put global hide_error_dialogs 1
+if [ -n "${UNTIL:-}" ]; then set -- "$(dirname "$0")/run-until.sh" "$UNTIL" "$HANG" "$@"; fi
 passed=1
 "$@" || passed=
 if [ -n "${CRASHES:-}" ]; then

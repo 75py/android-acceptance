@@ -269,6 +269,8 @@ def check(module, id, report):
     print("BREAK-RESULT " + json.dumps(line, ensure_ascii=False))
     if not results:
         sys.exit("No test ran")
+    if (report.parent / "hang").exists():
+        sys.exit("The tests were stopped because they took too long, so nobody knows what they noticed")
     if missed:
         sys.exit(f"Not noticed by {missed}")
 

@@ -53,6 +53,7 @@ jobs:
           apk: app.apk
           android-api: ${{ matrix.api }}
           long-press-timeout: '5000'
+          stop-after: 15
           module: tests/app/acceptance
           only: ${{ matrix.only }}
           name: acceptance-results-${{ matrix.api }}
@@ -130,6 +131,52 @@ jobs:
           grep '4件の試験のうち4件が成功' acceptance-results/README.md
           grep '^- `com.example.other crashed' acceptance-results/README.md
           grep '^- `com.example.other stopped answering' acceptance-results/README.md
+
+  # The tests never end. They must be stopped in time, and the results must tell what the device was doing.
+  hang:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['37.0', '24']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Hang
+        id: hang
+        continue-on-error: true
+        uses: ./
+        with:
+          build: tests/build-app.sh app.apk
+          apk: app.apk
+          android-api: ${{ matrix.api }}
+          stop-after: 7
+          module: tests/app/acceptance
+          name: hang-results-${{ matrix.api }}
+          test: |
+            adb shell log -t TestRunner "started: neverEnds"
+            adb shell sleep 3000 &
+            sleep 3000
+            touch the-next-command-ran
+      - name: Look for the hang in the results
+        env:
+          OUTCOME: ${{ steps.hang.outcome }}
+        run: |
+          ls -l acceptance-results/hang
+          sed -n '1,/^## /p' acceptance-results/README.md
+          test "$OUTCOME" = failure
+          test ! -e the-next-command-ran
+          if pgrep -f 'sleep 3000'; then exit 1; fi
+          grep '^- The tests took too long and were stopped' acceptance-results/README.md
+          grep 'TestRunner.*started: neverEnds' acceptance-results/hang/log.txt
+          grep mCurrentFocus acceptance-results/hang/windows.txt
+          grep system_server acceptance-results/hang/processes.txt
+          grep -i ACTIVITY acceptance-results/hang/activities.txt > /dev/null
+          python3 -c 'from PIL import Image; print(Image.open("acceptance-results/hang/screen.png").size)'
+          # Whether the app crashed was still looked at.
+          grep '^Everything was read' acceptance-results/crashes.txt
 
   # The app is broken, and one of two commands fails. That is a success only when the expected test noticed it.
   break:
